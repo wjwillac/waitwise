@@ -1,0 +1,29 @@
+page{background:#f7f8f3;color:#193129;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif}
+view,text,input,picker,button{box-sizing:border-box}
+.page{padding:28rpx 28rpx 100rpx}
+.eyebrow{font-size:21rpx;letter-spacing:2rpx;color:#508065;font-weight:700}
+.page-title{font-size:47rpx;color:#173b2d;font-weight:800;margin:15rpx 0}
+.section-title{font-size:39rpx;font-weight:800;color:#1b4030;margin:24rpx 0}
+.card{background:#fff;border:1rpx solid #e7ebe6;border-radius:25rpx;padding:28rpx;margin-bottom:20rpx;box-shadow:0 9rpx 24rpx rgba(20,57,36,.035)}
+.card-title{font-size:31rpx;font-weight:800;color:#203d30}
+.card-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:20rpx}
+.field-title{font-size:23rpx;color:#4d6b59;font-weight:700;margin:27rpx 0 10rpx}
+.input{width:100%;min-height:77rpx;padding:16rpx 20rpx;background:#fbfcfa;border:1rpx solid #dfe8dd;border-radius:14rpx;color:#263e31;font-size:25rpx}
+.hint{font-size:21rpx;color:#899b8d;line-height:1.6;margin:11rpx 0}
+.center{text-align:center}
+button{font-size:24rpx;font-weight:700}
+.primary,.secondary,.plain{border:0;border-radius:14rpx;line-height:77rpx}
+.primary::after,.secondary::after,.plain::after{border:0}
+.primary{background:#e87740;color:#fff;margin:27rpx 0 0}
+.secondary{background:#28654b;color:#fff;margin:15rpx 0 0}
+.plain{background:#f0f4ee;color:#466c52;margin:15rpx 0 0}
+button[disabled]{opacity:.45}
+.button-row{display:flex;gap:12rpx;margin-top:18rpx}
+.button-row button{flex:1}
+.text-button{color:#326a49;background:transparent;border:0;font-size:22rpx;text-align:left;line-height:55rpx;padding:0;margin-top:14rpx}
+.text-button::after{border:0}
+.status{background:#e8f3e9;color:#31714c;border-radius:40rpx;padding:8rpx 15rpx;font-size:20rpx}
+.notice{background:#fff7e9;border:1rpx solid #ffe2b8;border-radius:17rpx;padding:20rpx;margin:18rpx 0;color:#805c2d;font-size:23rpx;line-height:1.6}
+.notice-title{font-weight:800;color:#a56031;margin-bottom:6rpx}
+.bold{font-weight:800}
+.footer{text-align:center;font-size:19rpx;color:#9dac9e;padding:32rpx 10rpx}

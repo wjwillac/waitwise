@@ -1,0 +1,13 @@
+{
+  "description": "WaitWise 微信小程序开发版",
+  "compileType": "miniprogram",
+  "appid": "touristappid",
+  "projectname": "WaitWise",
+  "miniprogramRoot": "./",
+  "setting": {
+    "es6": true,
+    "postcss": true,
+    "minified": false,
+    "urlCheck": true
+  }
+}

@@ -1,0 +1,134 @@
+<view class="page">
+  <view wx:if="{{setupNeeded}}" class="notice">
+    <view class="notice-title">等待连接服务器</view>
+    <view>开发版请先在 miniprogram/config.js 填入可访问的 WaitWise HTTPS 地址。</view>
+  </view>
+  <view wx:if="{{networkError}}" class="notice">连接失败：{{networkError}}。正在自动重试。</view>
+
+  <view wx:if="{{!authenticated}}" class="card login">
+    <view class="eyebrow">RESTAURANT WORKSPACE</view>
+    <view class="page-title">商家工作台</view>
+    <view class="hint">输入演示 PIN，查看候位队列、经营数据和仿真实验。</view>
+    <view class="field-title">商家演示 PIN</view>
+    <input class="input" password="true" placeholder="例如 123456" value="{{pinInput}}" bindinput="onPinInput" />
+    <button class="primary" bindtap="onLogin" loading="{{busy}}" disabled="{{busy || setupNeeded}}">进入工作台</button>
+    <view class="hint center">演示 PIN：123456 · 正式发布需要独立账号与权限系统</view>
+  </view>
+
+  <block wx:else>
+    <view class="staff-top">
+      <view class="eyebrow">RESTAURANT CONTROL CENTER</view>
+      <view class="page-title">今天也要高效翻台。</view>
+      <view class="hint">拾味餐厅 · 演示时钟 {{nowLabel}} · {{realtimeLabel}}</view>
+      <button class="text-button" bindtap="onLogout">退出商家端</button>
+    </view>
+
+    <view class="summary-grid">
+      <view class="summary"><text>当前等待</text><text class="bold">{{stats.waiting}}</text></view>
+      <view class="summary"><text>已到店</text><text class="bold">{{stats.arrived}}</text></view>
+      <view class="summary"><text>空闲餐桌</text><text class="bold">{{stats.free_tables}}</text></view>
+      <view class="summary"><text>正在用餐</text><text class="bold">{{stats.seated}}</text></view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">实时候位队列</view>
+      <view class="hint">按原始取号时间展示，实际叫号按商家规则执行</view>
+      <scroll-view class="filter-row" scroll-x="true">
+        <view wx:for="{{filters}}" wx:key="*this" class="filter {{filterIndex === index ? 'chosen' : ''}}" data-index="{{index}}" bindtap="onFilterTap">{{item}}</view>
+      </scroll-view>
+      <view wx:for="{{queue}}" wx:key="id" class="queue-row">
+        <view><text class="bold">{{item.number}}</text><text>{{item.name}} · {{item.party_size}} 位</text></view>
+        <view class="queue-right"><text>{{item.arrivalLabel}} 到店</text><text class="status">{{item.statusLabel}}</text></view>
+      </view>
+      <view wx:if="{{!queue.length}}" class="hint center">此分组暂无记录</view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">餐桌状态</view>
+      <view wx:for="{{tables}}" wx:key="id" class="table-row">
+        <view class="table-main">
+          <view><text class="bold">{{item.shortName}}</text><text class="status">{{item.statusLabel}}</text></view>
+          <view class="hint">{{item.capacity}} 人桌 · {{item.ticketLabel}}</view>
+        </view>
+        <button class="mini-button" wx:if="{{item.status === 'FREE'}}" data-action="call" data-id="{{item.id}}" bindtap="onTableAction">智能叫号</button>
+        <view class="table-actions" wx:elif="{{item.status === 'HELD'}}">
+          <button class="mini-button" data-action="seat" data-id="{{item.ticket.id}}" bindtap="onTableAction">确认入座</button>
+          <button class="mini-button pale" data-action="skip" data-id="{{item.ticket.id}}" bindtap="onTableAction">未到</button>
+        </view>
+        <button class="mini-button orange" wx:else data-action="finish" data-id="{{item.id}}" bindtap="onTableAction">结束用餐</button>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">经营数据 · {{analytics.date}}</view>
+      <view class="hint">来自 SQLite 实际记录，包含初始演示数据</view>
+      <view class="insight-grid" wx:if="{{analytics}}">
+        <view class="insight"><text>累计取号</text><text class="bold">{{analytics.issued}}</text></view>
+        <view class="insight"><text>成功入座</text><text class="bold">{{analytics.seated}}</text></view>
+        <view class="insight"><text>平均到店后等待</text><text class="bold">{{analytics.waitLabel}}</text></view>
+        <view class="insight"><text>餐桌利用率</text><text class="bold">{{analytics.utilizationLabel}}</text></view>
+        <view class="insight"><text>取消率</text><text class="bold">{{analytics.cancellationLabel}}</text></view>
+      </view>
+      <view class="field-title">各时段取号</view>
+      <view class="hour-chart" wx:if="{{analytics}}">
+        <view wx:for="{{analytics.hourly}}" wx:key="hour" class="hour-col">
+          <view class="hour-bar" style="height: {{item.height}}%;"></view>
+          <text>{{item.label}}</text>
+        </view>
+      </view>
+      <view class="hint">取消率 = 今日取号中已取消数 ÷ 今日取号数；利用率 = 今日占用餐桌分钟 ÷ 今日已过分钟与餐桌数的乘积。</view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">仿真实验中心</view>
+      <view class="hint">同一模拟输入对比 FIFO 与动态候位；不会写入真实候位数据库。</view>
+      <view class="field-title">随机种子</view>
+      <input class="input" type="number" value="{{simSeed}}" data-key="simSeed" bindinput="onSimulationInput" />
+      <view class="field-title">模拟顾客数</view>
+      <input class="input" type="number" value="{{simGuests}}" data-key="simGuests" bindinput="onSimulationInput" />
+      <view class="field-title">实验分钟数</view>
+      <input class="input" type="number" value="{{simHorizon}}" data-key="simHorizon" bindinput="onSimulationInput" />
+      <button class="secondary" bindtap="onRunSimulation" loading="{{busy}}" disabled="{{busy}}">运行实验</button>
+      <view wx:if="{{simulation}}" class="sim-table">
+        <view class="sim-row sim-head"><text>指标</text><text>FIFO</text><text>动态候位</text></view>
+        <view wx:for="{{simulation}}" wx:key="label" class="sim-row">
+          <text>{{item.label}}</text><text class="bold">{{item.fifo}}</text><text class="bold">{{item.dynamic}}</text>
+        </view>
+        <view class="hint">平均等待只统计已入座顾客；所有结果都是模拟数据。</view>
+        <button class="text-button" bindtap="onCopySimulation">复制完整输入与结果 JSON</button>
+      </view>
+    </view>
+
+    <view class="card" wx:if="{{ruleDraft}}">
+      <view class="card-title">商家自定义规则</view>
+      <view class="field-title">到店宽限期（分钟）</view>
+      <input class="input" type="number" value="{{ruleDraft.grace_minutes}}" data-key="grace_minutes" bindinput="onRuleNumber" />
+      <view class="field-title">到店确认承诺（分钟）</view>
+      <input class="input" type="number" value="{{ruleDraft.confirmation_minutes}}" data-key="confirmation_minutes" bindinput="onRuleNumber" />
+      <view class="field-title">提前过号后到店</view>
+      <picker range="{{strategyLabels}}" value="{{strategyIndex}}" bindchange="onStrategyChange"><view class="input picker-value">{{strategyLabels[strategyIndex]}} ⌄</view></picker>
+      <view class="switch-row"><text>开启到店模拟提醒</text><switch checked="{{ruleDraft.reminders_enabled}}" color="#28654b" bindchange="onReminderChange" /></view>
+      <button class="secondary" bindtap="onSaveRules" disabled="{{busy}}">保存规则</button>
+      <view class="hint">默认 30 分钟宽限、10 分钟确认、过号恢复优先、提醒开启。</view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">事件动态</view>
+      <view wx:for="{{events}}" wx:key="id" class="event-row">
+        <text>{{item.message}}</text><text class="hint">{{item.timeLabel}} · {{item.type}}</text>
+      </view>
+      <view wx:if="{{!events.length}}" class="hint">暂无事件</view>
+    </view>
+
+    <view class="card demo-tools">
+      <view class="card-title">◷ 演示控制台</view>
+      <view class="hint">快进演示时钟，体验模拟提醒和宽限期过期。</view>
+      <view class="button-row">
+        <button class="plain" data-minutes="10" bindtap="onAdvance">+10 分钟</button>
+        <button class="plain" data-minutes="30" bindtap="onAdvance">+30 分钟</button>
+      </view>
+      <button class="text-button danger" bindtap="onReset">重置演示数据</button>
+    </view>
+  </block>
+  <view class="footer">候一会 WaitWise · 课程设计演示项目 · 真实电话未接入</view>
+</view>

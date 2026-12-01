@@ -1,0 +1,94 @@
+<view class="page">
+  <view class="hero">
+    <view class="eyebrow">SMART QUEUING, LESS WAITING</view>
+    <view class="hero-title">好饭值得等，<text>但不必傻等。</text></view>
+    <view class="hero-copy">提前取号，告诉我们你何时到店。候位进度和提醒，随时在这里查看。</view>
+    <view class="hero-tags">
+      <text>提前线上取号</text><text>到店时间确认</text><text>{{graceMinutes}} 分钟宽限期</text>
+    </view>
+  </view>
+
+  <view wx:if="{{setupNeeded}}" class="notice">
+    <view class="notice-title">等待连接服务器</view>
+    <view>开发版请先在 miniprogram/config.js 填入可访问的 WaitWise HTTPS 地址。</view>
+  </view>
+  <view wx:if="{{networkError}}" class="notice">连接失败：{{networkError}}。正在自动重试。</view>
+
+  <view class="section-title">从这里开始候位</view>
+  <view class="card" wx:if="{{!ticketActive}}">
+    <view class="card-title">先取个号吧 ✳</view>
+    <view class="field-title">怎么称呼你？</view>
+    <input class="input" maxlength="24" placeholder="例如：林小姐" value="{{name}}" bindinput="onNameInput" />
+    <view class="field-title">用餐人数</view>
+    <view class="counter">
+      <button class="count-button" data-delta="-1" bindtap="onPartyTap" disabled="{{party === 1}}">−</button>
+      <text>{{party}} 人</text>
+      <button class="count-button" data-delta="1" bindtap="onPartyTap" disabled="{{party === 6}}">+</button>
+    </view>
+    <view class="field-title">预计到店日期和时间</view>
+    <view class="picker-row">
+      <picker mode="date" value="{{arrivalDate}}" bindchange="onDateChange"><view class="input">{{arrivalDate}}</view></picker>
+      <picker mode="time" value="{{arrivalTime}}" bindchange="onTimeChange"><view class="input">{{arrivalTime}}</view></picker>
+    </view>
+    <view class="hint">预计到店时间不是保证入座时间，请留意实际叫号进度。</view>
+    <view class="field-title">联系电话（演示可不填）</view>
+    <input class="input" type="number" maxlength="30" placeholder="不会实际拨打电话" value="{{phone}}" bindinput="onPhoneInput" />
+    <button class="primary" bindtap="onTake" loading="{{busy}}" disabled="{{busy || setupNeeded}}">立即取号</button>
+    <view class="hint center">演示版仅有站内模拟电话确认</view>
+  </view>
+
+  <view class="card" wx:if="{{ticket}}">
+    <view class="card-head"><text class="card-title">我的候位卡</text><text class="status">{{ticket.statusLabel}}</text></view>
+    <view class="ticket">
+      <view class="ticket-sub">拾味餐厅 · {{ticket.party_size}} 位用餐</view>
+      <view class="ticket-number">{{ticket.number}}</view>
+      <view class="ticket-sub">{{ticket.name}}</view>
+      <view class="ticket-divider"></view>
+      <view class="detail-grid">
+        <view><text>预计到店</text><text class="bold">{{ticket.arrivalLabel}}</text></view>
+        <view><text>排队状态</text><text class="bold">{{ticket.aheadLabel}}</text></view>
+        <view><text>到店确认</text><text class="bold">{{ticket.checkedInLabel}}</text></view>
+        <view><text>宽限截止</text><text class="bold">{{ticket.cutoffLabel}}</text></view>
+      </view>
+    </view>
+    <view class="notice" wx:if="{{ticket.phonePrompt}}">
+      <view class="notice-title">☎ 模拟电话确认</view>
+      <view>你能在 {{confirmMinutes}} 分钟内到店吗？</view>
+      <view class="button-row">
+        <button class="secondary" data-response="on_way" bindtap="onPhoneReply">可以到店</button>
+        <button class="plain" data-response="cant" bindtap="onPhoneReply">暂时赶不到</button>
+      </view>
+    </view>
+    <view class="notice" wx:if="{{ticket.priority}}">已在宽限期内到店，获得优先候位资格。</view>
+    <view class="notice" wx:if="{{ticket.calls_remaining > 0}}">还需顺延 {{ticket.calls_remaining}} 桌成功叫号，再参与候位。</view>
+    <view class="button-row">
+      <button class="secondary" wx:if="{{ticket.canArrive}}" bindtap="onArrive" disabled="{{busy}}">我已到店</button>
+      <button class="plain" wx:if="{{ticket.canCancel}}" bindtap="onCancel" disabled="{{busy}}">取消候位</button>
+      <button class="plain" wx:if="{{ticket.canForget}}" bindtap="onForget">重新取号</button>
+    </view>
+    <button class="text-button" wx:if="{{ticket.canEdit}}" bindtap="onEditArrival">修改预计到店时间</button>
+    <view wx:if="{{editArrival}}" class="edit-box">
+      <view class="picker-row">
+        <picker mode="date" value="{{newDate}}" bindchange="onNewDateChange"><view class="input">{{newDate}}</view></picker>
+        <picker mode="time" value="{{newTime}}" bindchange="onNewTimeChange"><view class="input">{{newTime}}</view></picker>
+      </view>
+      <button class="secondary" bindtap="onSaveArrival" disabled="{{busy}}">保存修改</button>
+    </view>
+    <view wx:if="{{ticket.notices.length}}" class="notices">
+      <view class="field-title">最近提醒</view>
+      <view wx:for="{{ticket.notices}}" wx:key="id" class="notice-line">{{item.title}} · {{item.timeLabel}}</view>
+    </view>
+  </view>
+  <view class="card empty" wx:else>
+    <view class="empty-icon">🎫</view>
+    <view class="card-title">你的美味，还差一个号码</view>
+    <view class="hint">填写人数和预计到店时间，取号后即可查看候位进度。</view>
+  </view>
+
+  <view class="metric-grid">
+    <view class="metric"><text class="bold">{{stats.waiting}}</text><text>当前排队</text></view>
+    <view class="metric"><text class="bold">{{stats.free_tables}}</text><text>当前空桌</text></view>
+    <view class="metric"><text class="bold">{{stats.called}}</text><text>正在叫号</text></view>
+  </view>
+  <view class="footer">演示时钟 {{nowLabel}} · {{realtimeLabel}} · 非真实餐厅取号平台</view>
+</view>

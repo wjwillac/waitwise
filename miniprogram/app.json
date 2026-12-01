@@ -1,0 +1,22 @@
+{
+  "pages": [
+    "pages/customer/index",
+    "pages/staff/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "候一会 WaitWise",
+    "navigationBarBackgroundColor": "#f7f8f3",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f7f8f3"
+  },
+  "tabBar": {
+    "color": "#718077",
+    "selectedColor": "#28654b",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "white",
+    "list": [
+      {"pagePath": "pages/customer/index", "text": "顾客候位"},
+      {"pagePath": "pages/staff/index", "text": "商家工作台"}
+    ]
+  }
+}

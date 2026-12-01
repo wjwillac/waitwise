@@ -2,6 +2,10 @@
 
 《高级软件体系结构》课程设计的可运行原型。顾客可取号、到店登记和查看通知；商家可叫号、安排餐桌、查看数据库统计、运行仿真实验并调整候位规则。餐厅、顾客和首次启动时的 6 条候位记录均为演示数据。**真实电话、短信和外呼没有接入**；“电话确认”只是站内模拟提醒。
 
+## 微信小程序开发版
+
+仓库的 `miniprogram/` 是原生微信小程序客户端，复用本项目 FastAPI/SQLite 后端。包含顾客取号与候位卡、商家叫号与桌位、真实数据库统计、可复现模拟实验、商家规则和 WebSocket 断线轮询回退。导入与接入步骤见 [小程序说明](miniprogram/README.md)。目前尚未配置用户的 AppID 和公开 HTTPS 服务地址，因此代码可在开发者工具中导入，但真机联调与发布还需要完成这两项配置。
+
 ## 在 GitHub Codespaces 运行
 
 1. 在 [仓库](https://github.com/wjwillac/waitwise) 打开 **Code → Codespaces**。新建 Codespace 会从当前 `main` 安装依赖；已有 Codespace 请先在终端运行 `git status`，确认本地修改已保存，再运行 `git pull origin main` 和 `python -m pip install -r requirements.txt`。
@@ -64,6 +68,7 @@ backend/app.py                 API、演示 PIN、事件流
 ```bash
 python -m pytest -q
 node --check frontend/app.js
+node --test tests/test_miniprogram.js
 ```
 
 测试覆盖 V0.1 的取号幂等、并发号码、叫号与超时，以及 V0.2 的旧库迁移、SQLite 统计、规则持久化与策略、模拟结果复现、WebSocket 事件游标和鉴权。测试均使用临时 SQLite 数据库，不改动 `data/waitwise.sqlite3`。

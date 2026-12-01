@@ -1,0 +1,30 @@
+.hero{background:linear-gradient(145deg,#184b37,#103c30);color:#fff;border-radius:28rpx;padding:44rpx 36rpx;margin-bottom:36rpx}
+.eyebrow{font-size:20rpx;letter-spacing:3rpx;color:#b6dcc3;font-weight:700}
+.hero-title{font-size:50rpx;line-height:1.25;font-weight:800;margin:18rpx 0}
+.hero-title text{display:block;color:#f0a06b}
+.hero-copy{font-size:26rpx;line-height:1.7;color:#e3eee5}
+.hero-tags{display:flex;flex-wrap:wrap;gap:10rpx;margin-top:25rpx}
+.hero-tags text{font-size:20rpx;background:rgba(255,255,255,.12);padding:9rpx 14rpx;border-radius:30rpx}
+.counter{display:flex;align-items:center;justify-content:space-between;border:1rpx solid #e4ebe3;border-radius:14rpx;padding:6rpx 10rpx;margin-bottom:20rpx}
+.count-button{width:70rpx;height:70rpx;line-height:70rpx;margin:0;border:0;border-radius:10rpx;background:#edf4eb;color:#28654b;font-size:35rpx}
+.count-button::after{border:0}
+.picker-row{display:flex;gap:16rpx}
+.picker-row picker{flex:1;min-width:0}
+.picker-row .input{display:flex;align-items:center}
+.ticket{background:#f0f6ed;border-radius:20rpx;text-align:center;padding:32rpx 25rpx}
+.ticket-sub{color:#6b8774;font-size:23rpx}
+.ticket-number{font-size:82rpx;color:#1c543a;font-weight:800;letter-spacing:-4rpx}
+.ticket-divider{border-top:2rpx dashed #c9dccd;margin:25rpx 0}
+.detail-grid{display:grid;grid-template-columns:1fr 1fr;text-align:left;gap:22rpx}
+.detail-grid text{display:block;color:#8da596;font-size:21rpx}
+.detail-grid .bold{display:block;color:#274a35;font-size:25rpx;margin-top:7rpx}
+.edit-box{margin-top:18rpx;padding:18rpx;background:#f5f9f3;border-radius:16rpx}
+.edit-box button{margin-top:15rpx}
+.notices{border-top:1rpx solid #edf1eb;margin-top:24rpx;padding-top:5rpx}
+.notice-line{font-size:22rpx;color:#668573;padding:8rpx 0}
+.empty{text-align:center;color:#4c6e57}
+.empty-icon{font-size:65rpx;margin-bottom:12rpx}
+.metric-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12rpx;margin-top:20rpx}
+.metric{background:#fff;border:1rpx solid #e7ebe6;border-radius:18rpx;padding:22rpx 10rpx;text-align:center}
+.metric .bold{display:block;font-size:37rpx;color:#1e5339}
+.metric text{display:block;font-size:20rpx;color:#889c8e;margin-top:5rpx}

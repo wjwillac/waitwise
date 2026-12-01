@@ -1,0 +1,179 @@
+const {request, requestId, hasBaseUrl} = require('../../utils/api');
+const {connect} = require('../../utils/realtime');
+const {initialArrival, fromPicker, displayTime, displayDateTime, graceCutoff, chinaParts} = require('../../utils/time');
+
+const initial = initialArrival();
+const ACTIVE = ['WAITING', 'DEFERRED', 'CALLED', 'SEATED'];
+const LABELS = {
+  WAITING: '排队中', DEFERRED: '暂缓候位', CALLED: '正在叫号',
+  SEATED: '已入座', COMPLETED: '已完成', CANCELLED: '已取消', EXPIRED: '已过期'
+};
+
+function ticketView(raw, dashboard) {
+  if (!raw) return null;
+  const waiting = raw.status === 'WAITING' || raw.status === 'DEFERRED';
+  return {
+    ...raw,
+    statusLabel: raw.status === 'WAITING' && raw.checked_in_at
+      ? (raw.priority ? '已到店 · 优先' : '已到店') : (LABELS[raw.status] || raw.status),
+    arrivalLabel: displayDateTime(raw.arrival_at),
+    checkedInLabel: raw.checked_in_at ? displayTime(raw.checked_in_at) : '尚未到店',
+    cutoffLabel: graceCutoff(raw.arrival_at, dashboard.grace_minutes || 30),
+    aheadLabel: waiting ? '前方约 ' + raw.ahead + ' 桌' : LABELS[raw.status],
+    canArrive: waiting && !raw.checked_in_at,
+    canCancel: waiting,
+    canEdit: waiting && !raw.checked_in_at,
+    canForget: !ACTIVE.includes(raw.status),
+    phonePrompt: waiting && !raw.checked_in_at && raw.phone_requested_at && !raw.phone_response,
+    notices: (raw.notifications || []).map(item => ({
+      ...item, timeLabel: displayTime(item.created_at)
+    }))
+  };
+}
+
+function showError(error) {
+  wx.showToast({title: (error.message || '操作失败').slice(0, 24), icon: 'none'});
+}
+
+function confirm(message) {
+  return new Promise(resolve => wx.showModal({
+    title: '请确认', content: message, success: res => resolve(Boolean(res.confirm)),
+    fail: () => resolve(false)
+  }));
+}
+
+Page({
+  data: {
+    setupNeeded: !hasBaseUrl(),
+    networkError: '',
+    busy: false,
+    realtimeLabel: '连接中',
+    nowLabel: '--:--',
+    stats: {waiting: '--', free_tables: '--', called: '--'},
+    graceMinutes: 30,
+    confirmMinutes: 10,
+    name: '', party: 2, phone: '',
+    arrivalDate: initial.date, arrivalTime: initial.time,
+    editArrival: false, newDate: initial.date, newTime: initial.time,
+    ticket: null, ticketActive: false
+  },
+
+  onLoad() {
+    this.ticketId = Number(wx.getStorageSync('waitwise_ticket_id')) || null;
+  },
+  onShow() {
+    this.refresh();
+    this.channel = connect({
+      scope: 'public',
+      onChange: () => this.refresh(),
+      onMode: label => this.setData({realtimeLabel: label})
+    });
+  },
+  onHide() { if (this.channel) this.channel.stop(); this.channel = null; },
+  onUnload() { if (this.channel) this.channel.stop(); },
+  onPullDownRefresh() {
+    this.refresh().then(() => wx.stopPullDownRefresh(), () => wx.stopPullDownRefresh());
+  },
+
+  refresh() {
+    if (!hasBaseUrl()) {
+      this.setData({setupNeeded: true, realtimeLabel: '待配置服务器'});
+      return Promise.resolve();
+    }
+    if (this.refreshing) return this.refreshing;
+    const ticketId = this.ticketId;
+    this.refreshing = Promise.all([
+      request('/dashboard'),
+      ticketId ? request('/tickets/' + ticketId).catch(error => {
+        if (error.message.indexOf('未找到') >= 0) {
+          this.ticketId = null;
+          wx.removeStorageSync('waitwise_ticket_id');
+          return null;
+        }
+        throw error;
+      }) : Promise.resolve(null)
+    ]).then(([dashboard, raw]) => {
+      this.setData({
+        setupNeeded: false,
+        networkError: '',
+        nowLabel: displayTime(dashboard.now),
+        stats: dashboard.stats,
+        graceMinutes: dashboard.grace_minutes,
+        confirmMinutes: dashboard.phone_minutes,
+        ticket: ticketView(raw, dashboard),
+        ticketActive: Boolean(raw && ACTIVE.includes(raw.status))
+      });
+    }).catch(error => this.setData({networkError: error.message || '服务器连接失败'}))
+      .then(() => { this.refreshing = null; });
+    return this.refreshing;
+  },
+
+  onNameInput(event) { this.setData({name: event.detail.value}); },
+  onPhoneInput(event) { this.setData({phone: event.detail.value}); },
+  onPartyTap(event) {
+    const next = Math.max(1, Math.min(6, this.data.party + Number(event.currentTarget.dataset.delta)));
+    this.setData({party: next});
+  },
+  onDateChange(event) { this.setData({arrivalDate: event.detail.value}); },
+  onTimeChange(event) { this.setData({arrivalTime: event.detail.value}); },
+  onNewDateChange(event) { this.setData({newDate: event.detail.value}); },
+  onNewTimeChange(event) { this.setData({newTime: event.detail.value}); },
+  onEditArrival() {
+    const part = chinaParts(this.data.ticket.arrival_at);
+    this.setData({editArrival: !this.data.editArrival, newDate: part.date, newTime: part.time});
+  },
+
+  async run(action, successText) {
+    if (this.data.busy) return;
+    this.setData({busy: true});
+    try {
+      await action();
+      if (this.refreshing) await this.refreshing;
+      await this.refresh();
+      if (successText) wx.showToast({title: successText, icon: 'success'});
+    } catch (error) { showError(error); }
+    this.setData({busy: false});
+  },
+
+  onTake() {
+    if (!this.data.name.trim()) return showError(new Error('请填写称呼'));
+    this.run(async () => {
+      const raw = await request('/tickets', 'POST', {
+        name: this.data.name.trim(),
+        party_size: this.data.party,
+        phone: this.data.phone,
+        arrival_at: fromPicker(this.data.arrivalDate, this.data.arrivalTime),
+        request_id: requestId()
+      });
+      this.ticketId = raw.id;
+      wx.setStorageSync('waitwise_ticket_id', raw.id);
+    }, '取号成功');
+  },
+  onArrive() {
+    this.run(() => request('/tickets/' + this.ticketId + '/arrive', 'POST'), '到店登记成功');
+  },
+  async onCancel() {
+    if (await confirm('确定取消这次候位吗？')) {
+      this.run(() => request('/tickets/' + this.ticketId + '/cancel', 'POST'), '已取消候位');
+    }
+  },
+  onPhoneReply(event) {
+    const response = event.currentTarget.dataset.response;
+    this.run(() => request('/tickets/' + this.ticketId + '/phone-reply', 'POST', {response}), '已记录模拟回复');
+  },
+  onSaveArrival() {
+    this.run(async () => {
+      await request('/tickets/' + this.ticketId + '/arrival', 'POST', {
+        arrival_at: fromPicker(this.data.newDate, this.data.newTime)
+      });
+      this.setData({editArrival: false});
+    }, '到店时间已更新');
+  },
+  onForget() {
+    this.ticketId = null;
+    wx.removeStorageSync('waitwise_ticket_id');
+    this.setData({ticket: null, ticketActive: false});
+  }
+});
+
+module.exports = {ticketView};
