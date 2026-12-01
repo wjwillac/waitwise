@@ -107,7 +107,27 @@ CREATE TABLE IF NOT EXISTS notifications (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL,
   title TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS merchant_rules (
+  id INTEGER PRIMARY KEY CHECK (id=1),
+  grace_minutes INTEGER NOT NULL DEFAULT 30 CHECK (grace_minutes BETWEEN 0 AND 120),
+  confirmation_minutes INTEGER NOT NULL DEFAULT 10 CHECK (confirmation_minutes BETWEEN 1 AND 60),
+  recovery_strategy TEXT NOT NULL DEFAULT 'priority' CHECK (recovery_strategy IN ('priority','defer3','requeue')),
+  reminders_enabled INTEGER NOT NULL DEFAULT 1 CHECK (reminders_enabled IN (0,1))
+);
 """
+
+
+def migrate(con):
+    """Idempotent V0.1 -> V0.2 migration; never replace existing demo data."""
+    columns = {row[1] for row in con.execute("PRAGMA table_info(tickets)")}
+    if "queue_joined_at" not in columns:
+        con.execute("ALTER TABLE tickets ADD COLUMN queue_joined_at TEXT")
+    if "recovery_after_call" not in columns:
+        con.execute("ALTER TABLE tickets ADD COLUMN recovery_after_call INTEGER NOT NULL DEFAULT 0")
+    con.execute("UPDATE tickets SET queue_joined_at=created_at WHERE queue_joined_at IS NULL")
+    con.execute("INSERT OR IGNORE INTO merchant_rules(id) VALUES(1)")
+    con.execute("INSERT OR IGNORE INTO settings(key,value) VALUES('call_sequence','0')")
+    con.execute("PRAGMA user_version=2")
 
 
 def seed(con):
@@ -149,5 +169,6 @@ def init_db():
     with connect() as con:
         con.executescript(SCHEMA)  # schema initialization runs before transactions
     with transaction() as con:
+        migrate(con)
         con.execute("INSERT OR IGNORE INTO settings(key,value) VALUES('offset_minutes','0')")
         seed(con)

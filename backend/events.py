@@ -27,4 +27,6 @@ def emit(con, event_type, ticket_id, message, created_at, data=None):
     con.execute("INSERT INTO events(type,ticket_id,payload,created_at) VALUES(?,?,?,?)", (event_type, ticket_id, json.dumps(payload, ensure_ascii=False), created_at))
     if ticket_id is not None and event_type in NOTIFICATION_TEMPLATES:
         title, body = NOTIFICATION_TEMPLATES[event_type]
+        if event_type in ("ArrivalReminder", "PhoneConfirmed"):
+            body = message
         con.execute("INSERT INTO notifications(ticket_id,title,body,created_at) VALUES(?,?,?,?)", (ticket_id, title, body, created_at))

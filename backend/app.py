@@ -7,12 +7,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import FastAPI, Header, HTTPException, Request
+from typing import Literal
+
+from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import service, storage
+from . import analytics, service, simulation, storage
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 ADMIN_PIN = os.getenv("ADMIN_PIN", "123456")
@@ -37,7 +39,7 @@ async def lifespan(app: FastAPI):
         pass
 
 
-app = FastAPI(title="WaitWise · 智能候位系统", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="WaitWise · 智能候位系统", version="0.2.0", lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=FRONTEND), name="assets")
 
 
@@ -68,6 +70,19 @@ class TableAction(BaseModel):
 
 class ClockAction(BaseModel):
     minutes: int = Field(ge=-180, le=240)
+
+
+class MerchantRules(BaseModel):
+    grace_minutes: int = Field(ge=0, le=120)
+    confirmation_minutes: int = Field(ge=1, le=60)
+    recovery_strategy: Literal["priority", "defer3", "requeue"]
+    reminders_enabled: bool
+
+
+class SimulationInput(BaseModel):
+    seed: int = Field(default=42, ge=0, le=2_147_483_647)
+    guests: int = Field(default=60, ge=5, le=300)
+    horizon_minutes: int = Field(default=240, ge=60, le=720)
 
 
 @app.get("/")
@@ -172,3 +187,64 @@ def time_travel(req:ClockAction,x_admin_pin: str | None = Header(default=None)):
 def reset(x_admin_pin: str | None = Header(default=None)):
     require_admin(x_admin_pin)
     return service.reset_demo()
+
+
+@app.get("/api/admin/analytics")
+def merchant_analytics(x_admin_pin: str | None = Header(default=None)):
+    require_admin(x_admin_pin)
+    return analytics.report()
+
+
+@app.get("/api/admin/rules")
+def merchant_rules(x_admin_pin: str | None = Header(default=None)):
+    require_admin(x_admin_pin)
+    return service.get_rules()
+
+
+@app.put("/api/admin/rules")
+def save_merchant_rules(req: MerchantRules, x_admin_pin: str | None = Header(default=None)):
+    require_admin(x_admin_pin)
+    return service.update_rules(req.grace_minutes,req.confirmation_minutes,
+                                req.recovery_strategy,req.reminders_enabled)
+
+
+@app.post("/api/admin/simulations")
+def simulate(req: SimulationInput, x_admin_pin: str | None = Header(default=None)):
+    require_admin(x_admin_pin)
+    return simulation.run(req.seed,req.guests,req.horizon_minutes)
+
+
+@app.websocket("/ws/updates")
+async def updates(ws: WebSocket):
+    await ws.accept()
+    try:
+        hello = await asyncio.wait_for(ws.receive_json(),timeout=5)
+        if not isinstance(hello,dict):
+            await ws.close(code=1008)
+            return
+        if hello.get("scope") == "staff" and hello.get("pin") != ADMIN_PIN:
+            await ws.close(code=1008)
+            return
+        if hello.get("scope") not in ("public", "staff"):
+            await ws.close(code=1008)
+            return
+        cursor = max(0,int(hello.get("last_id",0)))
+        if cursor == 0:
+            row = storage.one("SELECT COALESCE(MAX(id),0) AS id FROM events")
+            cursor = row["id"]
+        await ws.send_json({"type":"ready","last_id":cursor})
+        heartbeat = 0
+        while True:
+            rows = await asyncio.to_thread(storage.query,
+                "SELECT id FROM events WHERE id>? ORDER BY id LIMIT 100",(cursor,))
+            if rows:
+                cursor = rows[-1]["id"]
+                await ws.send_json({"type":"changed","last_id":cursor})
+            heartbeat += 1
+            if heartbeat % 15 == 0:
+                await ws.send_json({"type":"heartbeat","last_id":cursor})
+            await asyncio.sleep(1)
+    except WebSocketDisconnect:
+        pass
+    except (asyncio.TimeoutError, ValueError, TypeError):
+        await ws.close(code=1008)
