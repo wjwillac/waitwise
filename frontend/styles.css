@@ -67,3 +67,27 @@ h1 .accent{color:var(--orange)}.hero-sub{font-size:15px;color:#69796f;line-heigh
 .owned-item.selected{border-color:#4d9b6a;background:#f0f8f1}
 .owned-item strong,.owned-item span{display:block}
 .owned-item span{font-size:11px;color:#6d806f;margin-top:5px;line-height:1.5}
+.reservation-section{margin:42px 0 28px}
+.reservation-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+.reservation-card,.staff-reservations{padding:24px}
+.reservation-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:18px 0}
+.reservation-fields label,.staff-reservations .field{display:grid;gap:7px;font-size:12px;font-weight:700;color:#496453}
+.slot-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:9px;margin:10px 0 20px}
+.slot-choice{appearance:none;border:1px solid #d9e4d9;background:#fff;border-radius:12px;padding:12px 7px;cursor:pointer;color:#284c35}
+.slot-choice strong,.slot-choice span{display:block}
+.slot-choice span{font-size:10px;margin-top:4px;color:#6b876f}
+.slot-choice.selected{border-color:#2d8d57;background:#e9f7ee}
+.slot-choice:disabled{opacity:.55;cursor:not-allowed;background:#f5f6f3}
+.reservation-list{display:grid;gap:10px;margin-top:16px}
+.reservation-item{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid #e4eae3;border-radius:12px;padding:14px}
+.reservation-item strong{font-size:13px;color:#264b34}
+.reservation-item p{font-size:11px;color:#6b806f;margin:5px 0 0}
+.reservation-actions{display:flex;gap:6px}
+.staff-reservations{margin:18px 0 24px}
+.staff-reservations h4{margin:5px 0 14px}
+.slot-management{display:grid;gap:8px;margin-top:14px}
+.slot-row{display:grid;grid-template-columns:minmax(0,1fr) 76px auto;align-items:center;gap:8px;border:1px solid #e5ece4;border-radius:10px;padding:9px}
+.slot-row strong,.slot-row small{display:block}
+.slot-row small{color:#718572;font-size:10px;margin-top:3px}
+.slot-row .input{padding:7px;text-align:center}
+@media(max-width:760px){.reservation-layout,.reservation-fields{grid-template-columns:1fr}.reservation-item{align-items:flex-start;flex-direction:column}}

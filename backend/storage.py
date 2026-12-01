@@ -110,6 +110,32 @@ CREATE TABLE IF NOT EXISTS notifications (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL,
   title TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS reservation_slot_rules (
+  store_id INTEGER NOT NULL, slot_time TEXT NOT NULL,
+  capacity INTEGER NOT NULL CHECK (capacity BETWEEN 0 AND 20),
+  PRIMARY KEY (store_id, slot_time),
+  FOREIGN KEY (store_id) REFERENCES stores(id)
+);
+CREATE TABLE IF NOT EXISTS reservation_slot_overrides (
+  store_id INTEGER NOT NULL, slot_date TEXT NOT NULL, slot_time TEXT NOT NULL,
+  capacity INTEGER NOT NULL CHECK (capacity BETWEEN 0 AND 20),
+  PRIMARY KEY (store_id, slot_date, slot_time),
+  FOREIGN KEY (store_id, slot_time) REFERENCES reservation_slot_rules(store_id, slot_time)
+);
+CREATE TABLE IF NOT EXISTS reservations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  request_id TEXT NOT NULL UNIQUE,
+  store_id INTEGER NOT NULL,
+  name TEXT NOT NULL, party_size INTEGER NOT NULL CHECK (party_size BETWEEN 1 AND 6),
+  phone TEXT NOT NULL DEFAULT '',
+  slot_date TEXT NOT NULL, slot_time TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','CONFIRMED','REJECTED','CANCELLED')),
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  confirmed_at TEXT, rejected_at TEXT, cancelled_at TEXT,
+  FOREIGN KEY (store_id) REFERENCES stores(id)
+);
+CREATE INDEX IF NOT EXISTS idx_reservations_slot
+  ON reservations(store_id,slot_date,slot_time,status);
 CREATE TABLE IF NOT EXISTS merchant_rules (
   id INTEGER PRIMARY KEY CHECK (id=1),
   grace_minutes INTEGER NOT NULL DEFAULT 30 CHECK (grace_minutes BETWEEN 0 AND 120),
@@ -135,10 +161,13 @@ def migrate(con):
     con.executemany("INSERT OR IGNORE INTO stores(id,name) VALUES(?,?)", [
         (1, "拾味餐厅"), (2, "江南小馆"), (3, "山野食堂")
     ])
+    for store_id in (1, 2, 3):
+        con.executemany("INSERT OR IGNORE INTO reservation_slot_rules(store_id,slot_time,capacity) VALUES(?,?,3)",
+                        [(store_id, slot) for slot in ("11:30", "13:00", "17:30", "19:00", "20:30")])
     con.execute("UPDATE tickets SET queue_joined_at=created_at WHERE queue_joined_at IS NULL")
     con.execute("INSERT OR IGNORE INTO merchant_rules(id) VALUES(1)")
     con.execute("INSERT OR IGNORE INTO settings(key,value) VALUES('call_sequence','0')")
-    con.execute("PRAGMA user_version=3")
+    con.execute("PRAGMA user_version=4")
 
 
 def seed(con):

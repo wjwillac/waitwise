@@ -32,7 +32,7 @@
       <picker mode="date" value="{{arrivalDate}}" bindchange="onDateChange"><view class="input">{{arrivalDate}}</view></picker>
       <picker mode="time" value="{{arrivalTime}}" bindchange="onTimeChange"><view class="input">{{arrivalTime}}</view></picker>
     </view>
-    <view class="hint">预计到店时间不是保证入座时间，请留意实际叫号进度。</view>
+    <view class="hint">候位取号不预留餐桌；需要订桌请使用下方的「提前预订餐桌」。</view>
     <view class="field-title">联系电话（演示可不填）</view>
     <input class="input" type="number" maxlength="30" placeholder="不会实际拨打电话" value="{{phone}}" bindinput="onPhoneInput" />
     <button class="primary" bindtap="onTake" loading="{{busy}}" disabled="{{busy || setupNeeded}}">立即取号</button>
@@ -94,6 +94,39 @@
       <view><text class="bold">{{item.number}} · {{item.store_name}}</text><text>{{item.arrivalLabel}}</text></view>
       <view class="queue-right"><text>{{item.statusLabel}}</text><text>{{item.aheadLabel}}</text></view>
     </view>
+  </view>
+
+  <view class="section-title">提前预订餐桌</view>
+  <view class="card">
+    <view class="hint">预约名额独立于候位队列；门店确认后生效。</view>
+    <view class="field-title">预约门店</view>
+    <picker range="{{storeNames}}" value="{{storeIndex}}" bindchange="onStoreChange"><view class="input">{{storeNames[storeIndex]}} ⌄</view></picker>
+    <view class="field-title">怎么称呼你？</view>
+    <input class="input" maxlength="24" value="{{reservationName}}" placeholder="例如：林小姐" bindinput="onReservationNameInput" />
+    <view class="field-title">用餐人数</view>
+    <picker range="{{reservationPartyOptions}}" value="{{reservationPartyIndex}}" bindchange="onReservationPartyChange"><view class="input">{{reservationPartyOptions[reservationPartyIndex]}} ⌄</view></picker>
+    <view class="field-title">聚餐日期</view>
+    <picker mode="date" value="{{reservationDate}}" bindchange="onReservationDateChange"><view class="input">{{reservationDate}} ⌄</view></picker>
+    <view class="field-title">联系电话（演示可不填）</view>
+    <input class="input" type="number" maxlength="30" value="{{reservationPhone}}" bindinput="onReservationPhoneInput" />
+    <view class="field-title">可预约时段</view>
+    <view class="reservation-slots">
+      <button wx:for="{{reservationSlots}}" wx:key="slot_time" class="slot-button {{item.selected ? 'chosen' : ''}}" data-time="{{item.slot_time}}" bindtap="onSelectSlot" disabled="{{!item.available}}">
+        {{item.slot_time}} · {{item.available ? '剩余' : '不可订'}} {{item.available ? item.remaining : ''}}
+      </button>
+    </view>
+    <button class="secondary" bindtap="onReserve" loading="{{busy}}" disabled="{{busy || !selectedSlot || setupNeeded}}">提交预约申请</button>
+    <view class="hint">待商家确认的申请会占用名额；真实电话不会拨出。</view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">我的预约</view>
+    <view class="hint">本设备保存的预约会在这里更新状态。</view>
+    <view wx:for="{{reservations}}" wx:key="id" class="reservation-row">
+      <view><text class="bold">{{item.store_name}} · {{item.slot_date}} {{item.slot_time}}</text><text>{{item.name}} · {{item.party_size}} 位 · {{item.statusLabel}}</text></view>
+      <button wx:if="{{item.canCancel}}" class="plain" data-id="{{item.id}}" bindtap="onCancelReservation" disabled="{{busy}}">取消</button>
+    </view>
+    <view wx:if="{{!reservations.length}}" class="hint center">暂无预约记录</view>
   </view>
   <view class="metric-grid">
     <view class="metric"><text class="bold">{{stats.waiting}}</text><text>当前排队</text></view>

@@ -199,6 +199,9 @@ def call_next(table_id):
         if not tbl: fail(404,"桌位不存在")
         if tbl["status"]!="FREE": fail(409,"此桌位尚未空闲")
         now=storage.clock(con)
+        from .reservations import protected_tables
+        if table_id in protected_tables(con, tbl["store_id"], now):
+            fail(409,"此桌位需留给临近时段的预约顾客")
         stamp=storage.iso(now)
         sequence=call_sequence(con,tbl["store_id"])
         rows=con.execute("""SELECT * FROM tickets WHERE store_id=? AND status IN ('WAITING','DEFERRED')
@@ -346,7 +349,7 @@ def get_ticket(ticket_id):
 def reset_demo():
     if not DEMO_MODE: fail(403,"非演示模式禁止重置数据")
     with storage.transaction() as con:
-        for table in ("notifications","events","tickets","tables","counters"):
+        for table in ("notifications","events","reservations","tickets","tables","counters"):
             con.execute("DELETE FROM "+table)
         con.execute("UPDATE settings SET value='0' WHERE key='offset_minutes'")
         con.execute("UPDATE settings SET value='0' WHERE key LIKE 'call_sequence%'")

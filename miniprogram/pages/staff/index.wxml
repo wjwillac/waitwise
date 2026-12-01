@@ -33,6 +33,27 @@
     </view>
 
     <view class="card">
+      <view class="card-title">提前预约管理</view>
+      <view class="hint">预约名额与候位分开；待确认申请会占用名额。</view>
+      <view wx:for="{{reservations}}" wx:key="id" class="reservation-row">
+        <view><text class="bold">{{item.slot_date}} {{item.slot_time}} · {{item.name}}</text><text>{{item.party_size}} 位 · {{item.statusLabel}}</text></view>
+        <view wx:if="{{item.canConfirm}}" class="reservation-actions">
+          <button class="mini-button" data-id="{{item.id}}" data-action="confirm" bindtap="onReservationAction">确认</button>
+          <button class="mini-button pale" data-id="{{item.id}}" data-action="reject" bindtap="onReservationAction">拒绝</button>
+        </view>
+      </view>
+      <view wx:if="{{!reservations.length}}" class="hint center">这家门店暂无预约申请</view>
+      <view class="field-title">指定日期的时段名额</view>
+      <picker mode="date" value="{{reservationDate}}" bindchange="onReservationDateChange"><view class="input">{{reservationDate}} ⌄</view></picker>
+      <view wx:for="{{reservationSlots}}" wx:key="slot_time" class="slot-row">
+        <view><text class="bold">{{item.slot_time}}</text><text class="hint">已占 {{item.booked}} / 名额 {{item.capacity}}</text></view>
+        <input class="input" type="number" value="{{item.draftCapacity}}" data-time="{{item.slot_time}}" bindinput="onSlotCapacityInput" />
+        <button class="mini-button" data-time="{{item.slot_time}}" bindtap="onSaveSlot">保存</button>
+      </view>
+      <view class="hint">每个时段默认最多 3 桌；指定日期可调整至本店餐桌总数以内。</view>
+    </view>
+
+    <view class="card">
       <view class="card-title">实时候位队列</view>
       <view class="hint">按原始取号时间展示，实际叫号按商家规则执行</view>
       <scroll-view class="filter-row" scroll-x="true">

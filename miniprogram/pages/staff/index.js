@@ -1,6 +1,6 @@
 const {request, hasBaseUrl} = require('../../utils/api');
 const {connect} = require('../../utils/realtime');
-const {displayTime, displayDateTime} = require('../../utils/time');
+const {displayTime, displayDateTime, chinaParts} = require('../../utils/time');
 
 const STRATEGIES = ['priority', 'defer3', 'requeue'];
 const STRATEGY_LABELS = ['优先', '顺延 3 桌', '重新排队'];
@@ -10,6 +10,7 @@ const TICKET_LABELS = {
 };
 const TABLE_LABELS = {FREE: '可安排', HELD: '等待入座', OCCUPIED: '正在用餐'};
 const FILTERS = ['全部', '已到店', '未到店', '已叫号'];
+const RESERVATION_LABELS = {PENDING:'待确认', CONFIRMED:'已确认', REJECTED:'已拒绝', CANCELLED:'已取消'};
 
 function showError(error) {
   wx.showToast({title: (error.message || '操作失败').slice(0, 24), icon: 'none'});
@@ -93,6 +94,7 @@ Page({
     stats: {waiting: '--', arrived: '--', free_tables: '--', seated: '--'},
     filterIndex: 0, filters: FILTERS,
     queue: [], tables: [], events: [], stores: [], storeNames: [], storeIndex: 0, storeId: 1,
+    reservationDate: chinaParts(Date.now()).date, reservationSlots: [], reservations: [],
     analytics: null,
     ruleDraft: null, ruleDirty: false,
     strategyLabels: STRATEGY_LABELS, strategyIndex: 0,
@@ -139,8 +141,10 @@ Page({
       request('/stores'),
       request('/dashboard?store_id=' + this.storeId, 'GET', null, this.pin),
       request('/admin/analytics?store_id=' + this.storeId, 'GET', null, this.pin),
-      request('/admin/rules', 'GET', null, this.pin)
-    ]).then(([stores, dashboard, analytics, rules]) => {
+      request('/admin/rules', 'GET', null, this.pin),
+      request('/admin/reservations?store_id=' + this.storeId, 'GET', null, this.pin),
+      request('/reservation-slots?store_id=' + this.storeId + '&date=' + this.data.reservationDate)
+    ]).then(([stores, dashboard, analytics, rules, reservations, slots]) => {
       const data = {
         setupNeeded: false,
         networkError: '',
@@ -148,6 +152,11 @@ Page({
         stats: dashboard.stats,
         stores, storeNames: stores.map(item => item.name),
         storeIndex: stores.findIndex(item => item.id === this.storeId), storeId: this.storeId,
+        reservations: reservations.map(item => ({...item,
+          statusLabel: RESERVATION_LABELS[item.status], canConfirm: item.status === 'PENDING'
+        })),
+        reservationSlots: slots.map(item => ({...item, draftCapacity:
+          this.data.reservationSlots.find(old => old.slot_time === item.slot_time)?.draftCapacity ?? String(item.capacity)})),
         queue: queueRows(dashboard.tickets, this.data.filterIndex),
         tables: tableRows(dashboard.tables),
         events: eventRows(dashboard.events),
@@ -179,11 +188,36 @@ Page({
     const index = Number(event.detail.value);
     this.storeId = this.data.stores[index].id;
     wx.setStorageSync('waitwise_store_id', this.storeId);
-    this.setData({storeIndex: index, storeId: this.storeId});
+    this.setData({storeIndex: index, storeId: this.storeId, reservationSlots: []});
     if (this.refreshing) this.refreshing.then(() => this.refresh());
     else this.refresh();
   },
   onPinInput(event) { this.setData({pinInput: event.detail.value}); },
+  onReservationDateChange(event) {
+    this.setData({reservationDate: event.detail.value, reservationSlots: []});
+    if (this.refreshing) this.refreshing.then(() => this.refresh()); else this.refresh();
+  },
+  onSlotCapacityInput(event) {
+    const slot_time = event.currentTarget.dataset.time;
+    this.setData({reservationSlots: this.data.reservationSlots.map(item =>
+      item.slot_time === slot_time ? {...item, draftCapacity: event.detail.value} : item)});
+  },
+  onSaveSlot(event) {
+    const slot_time = event.currentTarget.dataset.time;
+    const slot = this.data.reservationSlots.find(item => item.slot_time === slot_time);
+    const capacity = Number(slot.draftCapacity);
+    if (!Number.isInteger(capacity) || capacity < 0) return showError(new Error('请输入有效名额'));
+    this.run(() => request('/admin/reservation-slots', 'PUT', {
+      store_id: this.storeId, slot_date: this.data.reservationDate, slot_time, capacity
+    }, this.pin), '名额已更新');
+  },
+  async onReservationAction(event) {
+    const id = Number(event.currentTarget.dataset.id);
+    const action = event.currentTarget.dataset.action;
+    if (action === 'reject' && !(await confirm('确定拒绝这次预约吗？'))) return;
+    this.run(() => request('/admin/reservations/' + id + '/' + action, 'POST', null, this.pin),
+      action === 'confirm' ? '预约已确认' : '预约已拒绝');
+  },
   async onLogin() {
     if (this.data.busy) return;
     this.setData({busy: true});
@@ -241,11 +275,12 @@ Page({
     this.run(() => request('/admin/time-travel', 'POST', {minutes}, this.pin), '已快进 ' + minutes + ' 分钟');
   },
   async onReset() {
-    if (!(await confirm('重置会删除演示候位并重新生成样例顾客，确定吗？'))) return;
+    if (!(await confirm('重置会删除候位与预约记录并重新生成样例顾客，确定吗？'))) return;
     this.run(async () => {
       await request('/admin/reset-demo', 'POST', null, this.pin);
       wx.removeStorageSync('waitwise_ticket_id');
       wx.removeStorageSync('waitwise_ticket_ids');
+      wx.removeStorageSync('waitwise_reservation_ids');
     }, '演示数据已重置');
   },
 

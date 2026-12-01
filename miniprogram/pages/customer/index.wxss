@@ -28,3 +28,11 @@
 .metric{background:#fff;border:1rpx solid #e7ebe6;border-radius:18rpx;padding:22rpx 10rpx;text-align:center}
 .metric .bold{display:block;font-size:37rpx;color:#1e5339}
 .metric text{display:block;font-size:20rpx;color:#889c8e;margin-top:5rpx}
+.reservation-slots{display:grid;grid-template-columns:1fr 1fr;gap:12rpx;margin:12rpx 0 20rpx}
+.slot-button{font-size:23rpx;margin:0;background:#f5f8f2;color:#28563a;border-radius:12rpx}
+.slot-button.chosen{background:#dff0e3;color:#185937}
+.slot-button::after{border:0}
+.reservation-row{display:flex;align-items:center;justify-content:space-between;gap:12rpx;border-top:1rpx solid #e9eee7;padding:18rpx 0}
+.reservation-row text{display:block;font-size:22rpx;color:#65816b;margin-top:5rpx}
+.reservation-row .bold{font-size:25rpx;color:#284b36}
+.reservation-row button{flex:none;margin:0;font-size:22rpx}

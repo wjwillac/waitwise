@@ -15,7 +15,7 @@
     "backgroundColor": "#ffffff",
     "borderStyle": "white",
     "list": [
-      {"pagePath": "pages/customer/index", "text": "顾客候位"},
+      {"pagePath": "pages/customer/index", "text": "取号与预约"},
       {"pagePath": "pages/staff/index", "text": "商家工作台"}
     ]
   }

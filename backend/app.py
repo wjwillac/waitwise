@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import analytics, service, simulation, storage
+from . import analytics, reservations, service, simulation, storage
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 ADMIN_PIN = os.getenv("ADMIN_PIN", "123456")
@@ -39,7 +39,7 @@ async def lifespan(app: FastAPI):
         pass
 
 
-app = FastAPI(title="WaitWise · 智能候位系统", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="WaitWise · 智能候位系统", version="0.4.0", lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=FRONTEND), name="assets")
 
 
@@ -55,6 +55,23 @@ class TicketIn(BaseModel):
     phone: str = Field(default="", max_length=30)
     store_id: int = Field(default=1, ge=1)
     request_id: str = Field(default_factory=lambda: str(uuid4()), max_length=100)
+
+
+class ReservationIn(BaseModel):
+    name: str = Field(min_length=1, max_length=24)
+    party_size: int = Field(ge=1, le=6)
+    phone: str = Field(default="", max_length=30)
+    store_id: int = Field(ge=1)
+    slot_date: str
+    slot_time: str
+    request_id: str = Field(default_factory=lambda: str(uuid4()), max_length=100)
+
+
+class SlotCapacityIn(BaseModel):
+    store_id: int = Field(ge=1)
+    slot_date: str
+    slot_time: str
+    capacity: int = Field(ge=0, le=20)
 
 
 class ArrivalIn(BaseModel):
@@ -104,6 +121,53 @@ def health():
 @app.get("/api/stores")
 def stores():
     return service.stores()
+
+
+@app.get("/api/reservation-slots")
+def reservation_slots(store_id: int, date: str, party_size: int = 2):
+    return reservations.slots(store_id, date, party_size)
+
+
+@app.post("/api/reservations", status_code=201)
+def create_reservation(req: ReservationIn):
+    return reservations.create(req.name, req.party_size, req.phone, req.store_id,
+                               req.slot_date, req.slot_time, req.request_id)
+
+
+@app.get("/api/reservations/{reservation_id}")
+def reservation(reservation_id: int):
+    # Demo-only ID access; production requires authenticated owner sessions.
+    return reservations.get(reservation_id)
+
+
+@app.post("/api/reservations/{reservation_id}/cancel")
+def cancel_reservation(reservation_id: int):
+    return reservations.change_status(reservation_id, "CANCELLED")
+
+
+@app.get("/api/admin/reservations")
+def staff_reservations(store_id: int, date: str | None = None,
+                       x_admin_pin: str | None = Header(default=None)):
+    require_admin(x_admin_pin)
+    return reservations.list_for_staff(store_id, date)
+
+
+@app.post("/api/admin/reservations/{reservation_id}/confirm")
+def confirm_reservation(reservation_id: int, x_admin_pin: str | None = Header(default=None)):
+    require_admin(x_admin_pin)
+    return reservations.change_status(reservation_id, "CONFIRMED")
+
+
+@app.post("/api/admin/reservations/{reservation_id}/reject")
+def reject_reservation(reservation_id: int, x_admin_pin: str | None = Header(default=None)):
+    require_admin(x_admin_pin)
+    return reservations.change_status(reservation_id, "REJECTED")
+
+
+@app.put("/api/admin/reservation-slots")
+def update_reservation_slot(req: SlotCapacityIn, x_admin_pin: str | None = Header(default=None)):
+    require_admin(x_admin_pin)
+    return reservations.set_slot_capacity(req.store_id, req.slot_date, req.slot_time, req.capacity)
 
 
 @app.get("/api/dashboard")

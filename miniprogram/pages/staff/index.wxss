@@ -43,3 +43,12 @@
 .event-row .hint{font-size:19rpx}
 .demo-tools{background:#f0f6ed}
 .danger{color:#ae624b}
+.reservation-row{display:flex;align-items:center;justify-content:space-between;gap:10rpx;border-top:1rpx solid #e8eee8;padding:16rpx 0}
+.reservation-row text{display:block;font-size:21rpx;color:#6c816f;margin-top:5rpx}
+.reservation-row .bold{font-size:24rpx;color:#28533b}
+.reservation-actions{display:flex;gap:6rpx}
+.reservation-actions button{font-size:20rpx;margin:0;padding:0 12rpx;line-height:58rpx}
+.slot-row{display:grid;grid-template-columns:1fr 110rpx 100rpx;align-items:center;gap:8rpx;border-top:1rpx solid #e8eee8;padding:12rpx 0}
+.slot-row .bold,.slot-row .hint{display:block}
+.slot-row input{min-width:0;text-align:center;margin:0;padding:8rpx}
+.slot-row button{font-size:20rpx;margin:0;padding:0 8rpx}

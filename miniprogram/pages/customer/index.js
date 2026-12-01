@@ -8,6 +8,10 @@ const LABELS = {
   WAITING: '排队中', DEFERRED: '暂缓候位', CALLED: '正在叫号',
   SEATED: '已入座', COMPLETED: '已完成', CANCELLED: '已取消', EXPIRED: '已过期'
 };
+const RESERVATION_LABELS = {
+  PENDING: '待商家确认', CONFIRMED: '门店已确认',
+  REJECTED: '门店未接受', CANCELLED: '已取消'
+};
 
 function ticketView(raw, dashboard) {
   if (!raw) return null;
@@ -55,7 +59,11 @@ Page({
     name: '', party: 2, phone: '',
     arrivalDate: initial.date, arrivalTime: initial.time,
     editArrival: false, newDate: initial.date, newTime: initial.time,
-    ticket: null, ticketActive: false, stores: [], storeNames: [], storeIndex: 0, storeId: 1, myTickets: []
+    ticket: null, ticketActive: false, stores: [], storeNames: [], storeIndex: 0, storeId: 1, myTickets: [],
+    reservationName: '', reservationParty: 2, reservationPartyIndex: 1,
+    reservationPartyOptions: ['1 人', '2 人', '3 人', '4 人', '5 人', '6 人'],
+    reservationPhone: '', reservationDate: initial.date, reservationSlots: [],
+    selectedSlot: '', reservations: []
   },
 
   onLoad() {
@@ -92,6 +100,14 @@ Page({
       if (!store) throw new Error('暂无可预约门店');
       this.storeId = store.id;
       const dashboard = await request('/dashboard?store_id=' + this.storeId);
+      const oldReservations = wx.getStorageSync('waitwise_reservation_ids');
+      const reservationIds = Array.isArray(oldReservations) ? oldReservations : [];
+      const [reservationSlots, savedReservations] = await Promise.all([
+        request('/reservation-slots?store_id=' + this.storeId + '&date=' + this.data.reservationDate + '&party_size=' + this.data.reservationParty),
+        Promise.all(reservationIds.map(id => request('/reservations/' + id).catch(() => null)))
+      ]);
+      const selectedSlot = reservationSlots.some(slot => slot.slot_time === this.data.selectedSlot && slot.available)
+        ? this.data.selectedSlot : '';
       const tickets = records.filter(Boolean);
       const raw = tickets.find(item => item.id === this.ticketId) || null;
       this.setData({
@@ -103,6 +119,12 @@ Page({
         confirmMinutes: dashboard.phone_minutes,
         stores, storeNames: stores.map(item => item.name),
         storeIndex: stores.findIndex(item => item.id === this.storeId), storeId: this.storeId,
+        reservationSlots: reservationSlots.map(item => ({...item, selected: item.slot_time === selectedSlot})),
+        selectedSlot,
+        reservations: savedReservations.filter(Boolean).map(item => ({...item,
+          statusLabel: RESERVATION_LABELS[item.status],
+          canCancel: ['PENDING', 'CONFIRMED'].includes(item.status)
+        })),
         myTickets: tickets.map(item => ({...item,
           arrivalLabel: displayDateTime(item.arrival_at),
           statusLabel: item.checked_in_at ? '已到店' : '未到店',
@@ -120,7 +142,7 @@ Page({
     const index = Number(event.detail.value);
     this.storeId = this.data.stores[index].id;
     wx.setStorageSync('waitwise_store_id', this.storeId);
-    this.setData({storeIndex: index, storeId: this.storeId});
+    this.setData({storeIndex: index, storeId: this.storeId, selectedSlot: ''});
     if (this.refreshing) this.refreshing.then(() => this.refresh());
     else this.refresh();
   },
@@ -132,6 +154,23 @@ Page({
   },
   onNameInput(event) { this.setData({name: event.detail.value}); },
   onPhoneInput(event) { this.setData({phone: event.detail.value}); },
+  onReservationNameInput(event) { this.setData({reservationName: event.detail.value}); },
+  onReservationPhoneInput(event) { this.setData({reservationPhone: event.detail.value}); },
+  onReservationPartyChange(event) {
+    const index = Number(event.detail.value);
+    this.setData({reservationPartyIndex: index, reservationParty: index + 1, selectedSlot: ''});
+    if (this.refreshing) this.refreshing.then(() => this.refresh()); else this.refresh();
+  },
+  onReservationDateChange(event) {
+    this.setData({reservationDate: event.detail.value, selectedSlot: ''});
+    if (this.refreshing) this.refreshing.then(() => this.refresh()); else this.refresh();
+  },
+  onSelectSlot(event) {
+    const selectedSlot = event.currentTarget.dataset.time;
+    this.setData({selectedSlot, reservationSlots: this.data.reservationSlots.map(item => ({
+      ...item, selected: item.slot_time === selectedSlot
+    }))});
+  },
   onPartyTap(event) {
     const next = Math.max(1, Math.min(6, this.data.party + Number(event.currentTarget.dataset.delta)));
     this.setData({party: next});
@@ -173,6 +212,26 @@ Page({
       const old = wx.getStorageSync('waitwise_ticket_ids');
       wx.setStorageSync('waitwise_ticket_ids', [raw.id, ...(Array.isArray(old) ? old.filter(id => id !== raw.id) : [])]);
     }, '取号成功');
+  },
+  onReserve() {
+    if (!this.data.reservationName.trim()) return showError(new Error('请填写预约称呼'));
+    if (!this.data.selectedSlot) return showError(new Error('请选择预约时段'));
+    this.run(async () => {
+      const booking = await request('/reservations', 'POST', {
+        name: this.data.reservationName.trim(), party_size: this.data.reservationParty,
+        phone: this.data.reservationPhone, store_id: this.storeId,
+        slot_date: this.data.reservationDate, slot_time: this.data.selectedSlot,
+        request_id: requestId()
+      });
+      const old = wx.getStorageSync('waitwise_reservation_ids');
+      wx.setStorageSync('waitwise_reservation_ids', [booking.id, ...(Array.isArray(old) ? old : [])]);
+      this.setData({selectedSlot: ''});
+    }, '预约申请已提交');
+  },
+  async onCancelReservation(event) {
+    if (await confirm('确定取消这次预约吗？')) {
+      this.run(() => request('/reservations/' + event.currentTarget.dataset.id + '/cancel', 'POST'), '预约已取消');
+    }
   },
   onArrive() {
     this.run(() => request('/tickets/' + this.ticketId + '/arrive', 'POST'), '到店登记成功');
