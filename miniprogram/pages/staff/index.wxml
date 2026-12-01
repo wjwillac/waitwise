@@ -19,7 +19,9 @@
     <view class="staff-top">
       <view class="eyebrow">RESTAURANT CONTROL CENTER</view>
       <view class="page-title">今天也要高效翻台。</view>
-      <view class="hint">拾味餐厅 · 演示时钟 {{nowLabel}} · {{realtimeLabel}}</view>
+      <view class="hint">{{storeNames[storeIndex]}} · 演示时钟 {{nowLabel}} · {{realtimeLabel}}</view>
+      <view class="field-title">选择门店</view>
+      <picker range="{{storeNames}}" value="{{storeIndex}}" bindchange="onStoreChange"><view class="input">{{storeNames[storeIndex]}} ⌄</view></picker>
       <button class="text-button" bindtap="onLogout">退出商家端</button>
     </view>
 

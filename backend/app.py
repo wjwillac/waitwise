@@ -39,7 +39,7 @@ async def lifespan(app: FastAPI):
         pass
 
 
-app = FastAPI(title="WaitWise · 智能候位系统", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="WaitWise · 智能候位系统", version="0.3.0", lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=FRONTEND), name="assets")
 
 
@@ -53,6 +53,7 @@ class TicketIn(BaseModel):
     party_size: int = Field(ge=1, le=6)
     arrival_at: str
     phone: str = Field(default="", max_length=30)
+    store_id: int = Field(default=1, ge=1)
     request_id: str = Field(default_factory=lambda: str(uuid4()), max_length=100)
 
 
@@ -100,9 +101,14 @@ def health():
     return {"ok": True, "version": app.version}
 
 
+@app.get("/api/stores")
+def stores():
+    return service.stores()
+
+
 @app.get("/api/dashboard")
-def dashboard(x_admin_pin: str | None = Header(default=None)):
-    result = service.dashboard(include_details=x_admin_pin == ADMIN_PIN)
+def dashboard(store_id: int = 1, x_admin_pin: str | None = Header(default=None)):
+    result = service.dashboard(include_details=x_admin_pin == ADMIN_PIN, store_id=store_id)
     if x_admin_pin != ADMIN_PIN:
         # Public page needs only aggregate counts and available table information.
         result["tables"]=[{"id":x["id"],"capacity":x["capacity"],"status":x["status"]} for x in result["tables"]]
@@ -112,7 +118,7 @@ def dashboard(x_admin_pin: str | None = Header(default=None)):
 
 @app.post("/api/tickets", status_code=201)
 def create_ticket(req: TicketIn):
-    return service.new_ticket(req.name,req.party_size,req.arrival_at,req.phone,req.request_id)
+    return service.new_ticket(req.name,req.party_size,req.arrival_at,req.phone,req.request_id,req.store_id)
 
 
 @app.get("/api/tickets/{ticket_id}")
@@ -190,9 +196,9 @@ def reset(x_admin_pin: str | None = Header(default=None)):
 
 
 @app.get("/api/admin/analytics")
-def merchant_analytics(x_admin_pin: str | None = Header(default=None)):
+def merchant_analytics(store_id: int = 1, x_admin_pin: str | None = Header(default=None)):
     require_admin(x_admin_pin)
-    return analytics.report()
+    return analytics.report(store_id)
 
 
 @app.get("/api/admin/rules")

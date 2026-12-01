@@ -59,3 +59,11 @@ h1 .accent{color:var(--orange)}.hero-sub{font-size:15px;color:#69796f;line-heigh
 @media(max-width:850px){.feature-grid{grid-template-columns:1fr}.feature-grid>article:first-child{grid-column:auto}.insight-grid{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:520px){.insight-grid{grid-template-columns:repeat(2,1fr)}.sim-controls,.rule-grid{grid-template-columns:1fr}.hour-chart{gap:2px}}
 @media(max-width:900px){.staff-titlebar{flex-direction:column;align-items:flex-start}.staff-titlebar h1{font-size:28px}}
+.store-picker{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;color:#496453;margin-bottom:18px}
+.store-picker select{min-width:150px;width:auto;max-width:240px;background:#fff}
+.my-tickets{margin:22px 0;padding:24px}
+.owned-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:14px}
+.owned-item{appearance:none;border:1px solid #e1e9df;background:#fff;border-radius:12px;padding:13px;text-align:left;cursor:pointer;color:#274633}
+.owned-item.selected{border-color:#4d9b6a;background:#f0f8f1}
+.owned-item strong,.owned-item span{display:block}
+.owned-item span{font-size:11px;color:#6d806f;margin-top:5px;line-height:1.5}

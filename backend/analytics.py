@@ -5,40 +5,45 @@ from zoneinfo import ZoneInfo
 from . import storage
 
 
-def report():
+def report(store_id=1):
     with storage.connect() as con:
+        store = con.execute("SELECT name FROM stores WHERE id=?", (store_id,)).fetchone()
+        if not store:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=404, detail="门店不存在")
         now = storage.clock(con)
         local = now.astimezone(ZoneInfo(storage.TIMEZONE))
         start = datetime.combine(local.date(), time.min, ZoneInfo(storage.TIMEZONE))
         end = start + timedelta(days=1)
         start_utc, end_utc = storage.iso(start), storage.iso(end)
-        issued = con.execute("SELECT COUNT(*) FROM tickets WHERE created_at>=? AND created_at<?",
-                             (start_utc,end_utc)).fetchone()[0]
-        seated = con.execute("SELECT COUNT(*) FROM tickets WHERE seated_at>=? AND seated_at<?",
-                             (start_utc,end_utc)).fetchone()[0]
-        cancelled = con.execute("""SELECT COUNT(*) FROM tickets WHERE status='CANCELLED'
-          AND created_at>=? AND created_at<?""",(start_utc,end_utc)).fetchone()[0]
+        issued = con.execute("SELECT COUNT(*) FROM tickets WHERE store_id=? AND created_at>=? AND created_at<?",
+                             (store_id,start_utc,end_utc)).fetchone()[0]
+        seated = con.execute("SELECT COUNT(*) FROM tickets WHERE store_id=? AND seated_at>=? AND seated_at<?",
+                             (store_id,start_utc,end_utc)).fetchone()[0]
+        cancelled = con.execute("""SELECT COUNT(*) FROM tickets WHERE store_id=? AND status='CANCELLED'
+          AND created_at>=? AND created_at<?""",(store_id,start_utc,end_utc)).fetchone()[0]
         average_wait = con.execute("""SELECT AVG(MAX(0,
           (julianday(seated_at)-julianday(checked_in_at))*1440)) FROM tickets
-          WHERE seated_at>=? AND seated_at<? AND checked_in_at IS NOT NULL""",
-          (start_utc,end_utc)).fetchone()[0]
+          WHERE store_id=? AND seated_at>=? AND seated_at<? AND checked_in_at IS NOT NULL""",
+          (store_id,start_utc,end_utc)).fetchone()[0]
         # A completed seating contributes only its overlap with the current local day.
         busy = con.execute("""SELECT COALESCE(SUM(MAX(0,
           (julianday(MIN(COALESCE(finished_at,?),?))-
            julianday(MAX(seated_at,?)))*1440)),0)
-          FROM tickets WHERE seated_at IS NOT NULL AND seated_at<?
+          FROM tickets WHERE store_id=? AND seated_at IS NOT NULL AND seated_at<?
           AND (finished_at IS NULL OR finished_at>?)""",
-          (storage.iso(now),storage.iso(now),start_utc,storage.iso(now),start_utc)).fetchone()[0]
-        table_count = con.execute("SELECT COUNT(*) FROM tables").fetchone()[0]
+          (storage.iso(now),storage.iso(now),start_utc,store_id,storage.iso(now),start_utc)).fetchone()[0]
+        table_count = con.execute("SELECT COUNT(*) FROM tables WHERE store_id=?",(store_id,)).fetchone()[0]
         elapsed = max(0,(now-start.astimezone(timezone.utc)).total_seconds()/60)
         hourly = []
         for hour in range(24):
             lo = start + timedelta(hours=hour)
             hi = min(lo+timedelta(hours=1),end)
-            count = con.execute("SELECT COUNT(*) FROM tickets WHERE created_at>=? AND created_at<?",
-                                (storage.iso(lo),storage.iso(hi))).fetchone()[0]
+            count = con.execute("SELECT COUNT(*) FROM tickets WHERE store_id=? AND created_at>=? AND created_at<?",
+                                (store_id,storage.iso(lo),storage.iso(hi))).fetchone()[0]
             hourly.append({"hour":hour,"issued":count})
         return {
+            "store_id":store_id,"store_name":store["name"],
             "date":local.date().isoformat(),"time_zone":storage.TIMEZONE,
             "source":"SQLite tickets/tables (includes demo seed records)",
             "issued":issued,"seated":seated,

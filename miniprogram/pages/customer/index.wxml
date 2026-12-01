@@ -15,7 +15,9 @@
   <view wx:if="{{networkError}}" class="notice">连接失败：{{networkError}}。正在自动重试。</view>
 
   <view class="section-title">从这里开始候位</view>
-  <view class="card" wx:if="{{!ticketActive}}">
+  <view class="field-title">选择门店</view>
+  <picker range="{{storeNames}}" value="{{storeIndex}}" bindchange="onStoreChange"><view class="input">{{storeNames[storeIndex]}} ⌄</view></picker>
+  <view class="card">
     <view class="card-title">先取个号吧 ✳</view>
     <view class="field-title">怎么称呼你？</view>
     <input class="input" maxlength="24" placeholder="例如：林小姐" value="{{name}}" bindinput="onNameInput" />
@@ -40,7 +42,7 @@
   <view class="card" wx:if="{{ticket}}">
     <view class="card-head"><text class="card-title">我的候位卡</text><text class="status">{{ticket.statusLabel}}</text></view>
     <view class="ticket">
-      <view class="ticket-sub">拾味餐厅 · {{ticket.party_size}} 位用餐</view>
+      <view class="ticket-sub">{{ticket.store_name}} · {{ticket.party_size}} 位用餐</view>
       <view class="ticket-number">{{ticket.number}}</view>
       <view class="ticket-sub">{{ticket.name}}</view>
       <view class="ticket-divider"></view>
@@ -85,6 +87,14 @@
     <view class="hint">填写人数和预计到店时间，取号后即可查看候位进度。</view>
   </view>
 
+  <view class="card" wx:if="{{myTickets.length}}">
+    <view class="card-title">我的取号记录</view>
+    <view class="hint">本设备取过的号可以在这里重新查看。</view>
+    <view wx:for="{{myTickets}}" wx:key="id" class="queue-row" data-id="{{item.id}}" bindtap="onSelectTicket">
+      <view><text class="bold">{{item.number}} · {{item.store_name}}</text><text>{{item.arrivalLabel}}</text></view>
+      <view class="queue-right"><text>{{item.statusLabel}}</text><text>{{item.aheadLabel}}</text></view>
+    </view>
+  </view>
   <view class="metric-grid">
     <view class="metric"><text class="bold">{{stats.waiting}}</text><text>当前排队</text></view>
     <view class="metric"><text class="bold">{{stats.free_tables}}</text><text>当前空桌</text></view>

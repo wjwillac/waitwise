@@ -74,6 +74,9 @@ def clock(con=None):
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS stores (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY, value TEXT NOT NULL
 );
@@ -118,16 +121,24 @@ CREATE TABLE IF NOT EXISTS merchant_rules (
 
 
 def migrate(con):
-    """Idempotent V0.1 -> V0.2 migration; never replace existing demo data."""
+    """Idempotent migrations; existing tickets and tables belong to the first store."""
     columns = {row[1] for row in con.execute("PRAGMA table_info(tickets)")}
     if "queue_joined_at" not in columns:
         con.execute("ALTER TABLE tickets ADD COLUMN queue_joined_at TEXT")
     if "recovery_after_call" not in columns:
         con.execute("ALTER TABLE tickets ADD COLUMN recovery_after_call INTEGER NOT NULL DEFAULT 0")
+    if "store_id" not in columns:
+        con.execute("ALTER TABLE tickets ADD COLUMN store_id INTEGER NOT NULL DEFAULT 1")
+    table_columns = {row[1] for row in con.execute("PRAGMA table_info(tables)")}
+    if "store_id" not in table_columns:
+        con.execute("ALTER TABLE tables ADD COLUMN store_id INTEGER NOT NULL DEFAULT 1")
+    con.executemany("INSERT OR IGNORE INTO stores(id,name) VALUES(?,?)", [
+        (1, "拾味餐厅"), (2, "江南小馆"), (3, "山野食堂")
+    ])
     con.execute("UPDATE tickets SET queue_joined_at=created_at WHERE queue_joined_at IS NULL")
     con.execute("INSERT OR IGNORE INTO merchant_rules(id) VALUES(1)")
     con.execute("INSERT OR IGNORE INTO settings(key,value) VALUES('call_sequence','0')")
-    con.execute("PRAGMA user_version=2")
+    con.execute("PRAGMA user_version=3")
 
 
 def seed(con):
@@ -135,12 +146,19 @@ def seed(con):
     from uuid import uuid4
     from .events import emit
 
-    if con.execute("SELECT COUNT(*) FROM tables").fetchone()[0] == 0:
-        con.executemany("INSERT INTO tables(id,name,capacity,status) VALUES (?,?,?,'FREE')", [
+    if con.execute("SELECT COUNT(*) FROM tables WHERE store_id=1").fetchone()[0] == 0:
+        con.executemany("INSERT INTO tables(id,name,capacity,status,store_id) VALUES (?,?,?,'FREE',1)", [
             (1, "A1 · 窗边双人桌", 2), (2, "A2 · 双人桌", 2),
             (3, "B1 · 四人桌", 4), (4, "B2 · 四人桌", 4),
             (5, "C1 · 六人桌", 6)
         ])
+    for store_id, prefix in ((2, "江南"), (3, "山野")):
+        if con.execute("SELECT COUNT(*) FROM tables WHERE store_id=?", (store_id,)).fetchone()[0] == 0:
+            con.executemany("INSERT INTO tables(name,capacity,status,store_id) VALUES (?,?,'FREE',?)", [
+                (f"{prefix} A1 · 双人桌", 2, store_id),
+                (f"{prefix} B1 · 四人桌", 4, store_id),
+                (f"{prefix} C1 · 六人桌", 6, store_id)
+            ])
     if con.execute("SELECT COUNT(*) FROM tickets").fetchone()[0]:
         return
     base = clock(con)

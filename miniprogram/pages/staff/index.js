@@ -1,6 +1,6 @@
 const {request, hasBaseUrl} = require('../../utils/api');
 const {connect} = require('../../utils/realtime');
-const {displayTime} = require('../../utils/time');
+const {displayTime, displayDateTime} = require('../../utils/time');
 
 const STRATEGIES = ['priority', 'defer3', 'requeue'];
 const STRATEGY_LABELS = ['优先', '顺延 3 桌', '重新排队'];
@@ -30,7 +30,7 @@ function queueRows(tickets, filterIndex) {
     return true;
   }).map(item => ({
     ...item,
-    arrivalLabel: displayTime(item.arrival_at),
+    arrivalLabel: displayDateTime(item.arrival_at),
     createdLabel: displayTime(item.created_at),
     statusLabel: item.status === 'WAITING' && item.checked_in_at
       ? (item.priority ? '已到店 · 优先' : '已到店')
@@ -92,7 +92,7 @@ Page({
     nowLabel: '--:--',
     stats: {waiting: '--', arrived: '--', free_tables: '--', seated: '--'},
     filterIndex: 0, filters: FILTERS,
-    queue: [], tables: [], events: [],
+    queue: [], tables: [], events: [], stores: [], storeNames: [], storeIndex: 0, storeId: 1,
     analytics: null,
     ruleDraft: null, ruleDirty: false,
     strategyLabels: STRATEGY_LABELS, strategyIndex: 0,
@@ -101,6 +101,7 @@ Page({
   },
 
   onShow() {
+    this.storeId = Number(wx.getStorageSync('waitwise_store_id')) || 1;
     this.pin = getApp().globalData.adminPin || '';
     if (this.pin) {
       this.setData({authenticated: true});
@@ -135,15 +136,18 @@ Page({
     }
     if (this.refreshing) return this.refreshing;
     this.refreshing = Promise.all([
-      request('/dashboard', 'GET', null, this.pin),
-      request('/admin/analytics', 'GET', null, this.pin),
+      request('/stores'),
+      request('/dashboard?store_id=' + this.storeId, 'GET', null, this.pin),
+      request('/admin/analytics?store_id=' + this.storeId, 'GET', null, this.pin),
       request('/admin/rules', 'GET', null, this.pin)
-    ]).then(([dashboard, analytics, rules]) => {
+    ]).then(([stores, dashboard, analytics, rules]) => {
       const data = {
         setupNeeded: false,
         networkError: '',
         nowLabel: displayTime(dashboard.now),
         stats: dashboard.stats,
+        stores, storeNames: stores.map(item => item.name),
+        storeIndex: stores.findIndex(item => item.id === this.storeId), storeId: this.storeId,
         queue: queueRows(dashboard.tickets, this.data.filterIndex),
         tables: tableRows(dashboard.tables),
         events: eventRows(dashboard.events),
@@ -171,6 +175,14 @@ Page({
     return this.refreshing;
   },
 
+  onStoreChange(event) {
+    const index = Number(event.detail.value);
+    this.storeId = this.data.stores[index].id;
+    wx.setStorageSync('waitwise_store_id', this.storeId);
+    this.setData({storeIndex: index, storeId: this.storeId});
+    if (this.refreshing) this.refreshing.then(() => this.refresh());
+    else this.refresh();
+  },
   onPinInput(event) { this.setData({pinInput: event.detail.value}); },
   async onLogin() {
     if (this.data.busy) return;
@@ -233,6 +245,7 @@ Page({
     this.run(async () => {
       await request('/admin/reset-demo', 'POST', null, this.pin);
       wx.removeStorageSync('waitwise_ticket_id');
+      wx.removeStorageSync('waitwise_ticket_ids');
     }, '演示数据已重置');
   },
 

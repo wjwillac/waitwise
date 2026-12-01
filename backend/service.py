@@ -51,14 +51,25 @@ def name_prefix(n):
     return "A" if n <= 2 else "B" if n <= 4 else "C"
 
 
-def new_ticket(name, party_size, arrival_at, phone="", request_id=None):
+def sequence_key(store_id):
+    return "call_sequence" if store_id == 1 else f"call_sequence_{store_id}"
+
+
+def call_sequence(con, store_id):
+    row = con.execute("SELECT value FROM settings WHERE key=?", (sequence_key(store_id),)).fetchone()
+    return int(row[0]) if row else 0
+
+
+def new_ticket(name, party_size, arrival_at, phone="", request_id=None, store_id=1):
     if party_size < 1 or party_size > 6:
         fail(400, "演示版支持 1–6 人候位")
     arrival = storage.as_dt(arrival_at)
     with storage.transaction() as con:
         now = storage.clock(con)
-        if arrival < now - timedelta(minutes=5) or arrival > now + timedelta(hours=8):
-            fail(400, "预计到店时间需在当前附近至未来 8 小时内")
+        if arrival < now - timedelta(minutes=5):
+            fail(400, "预计到店时间不能早于当前时间")
+        if not con.execute("SELECT 1 FROM stores WHERE id=?", (store_id,)).fetchone():
+            fail(404, "门店不存在")
         req = request_id or str(uuid4())
         previous = con.execute("SELECT * FROM tickets WHERE request_id=?", (req,)).fetchone()
         if previous:
@@ -68,8 +79,8 @@ def new_ticket(name, party_size, arrival_at, phone="", request_id=None):
         con.execute("INSERT INTO counters(day,prefix,value) VALUES(?,?,1) ON CONFLICT(day,prefix) DO UPDATE SET value=value+1", (local_day,prefix))
         num = con.execute("SELECT value FROM counters WHERE day=? AND prefix=?",(local_day,prefix)).fetchone()[0]
         stamp = storage.iso(now)
-        cur = con.execute("""INSERT INTO tickets(request_id,number,name,party_size,phone,arrival_at,status,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,'WAITING',?,?)""", (req, f"{prefix}{num:03d}", name.strip(), party_size, phone.strip(), storage.iso(arrival), stamp, stamp))
+        cur = con.execute("""INSERT INTO tickets(request_id,number,name,party_size,phone,arrival_at,status,created_at,updated_at,store_id)
+            VALUES (?,?,?,?,?,?,'WAITING',?,?,?)""", (req, f"{prefix}{num:03d}", name.strip(), party_size, phone.strip(), storage.iso(arrival), stamp, stamp, store_id))
         emit(con,"TicketCreated",cur.lastrowid,f"{name} 取号 {prefix}{num:03d}",stamp)
         return load_ticket(con,cur.lastrowid)
 
@@ -91,7 +102,7 @@ def arrive(ticket_id):
         recovered = ticket["status"]=="DEFERRED" and now <= grace_end and not ticket["promised_missed"]
         strategy = policy["recovery_strategy"]
         priority = int(recovered and strategy=="priority")
-        sequence=int(con.execute("SELECT value FROM settings WHERE key='call_sequence'").fetchone()[0])
+        sequence=call_sequence(con,ticket["store_id"])
         recovery_after=sequence+3 if recovered and strategy=="defer3" else 0
         stamp = storage.iso(now)
         joined=now.isoformat(timespec="microseconds") if recovered and strategy=="requeue" else ticket["queue_joined_at"]
@@ -107,8 +118,8 @@ def update_arrival(ticket_id, arrival_at):
         now=storage.clock(con)
         if item["status"] not in ("WAITING","DEFERRED") or item["checked_in_at"]:
             fail(409,"当前不能修改预计到店时间")
-        if not(now-timedelta(minutes=5) <= new <= now+timedelta(hours=8)):
-            fail(400,"预计到店时间不在可调整范围")
+        if new < now-timedelta(minutes=5):
+            fail(400,"预计到店时间不能早于当前时间")
         stamp=storage.iso(now)
         con.execute("UPDATE tickets SET arrival_at=?,phone_requested_at=NULL,phone_response=NULL,promise_deadline=NULL,promised_missed=0,updated_at=? WHERE id=?", (storage.iso(new),stamp,ticket_id))
         emit(con,"ArrivalUpdated",ticket_id,f"{item['number']} 修改预计到店时间",stamp)
@@ -118,10 +129,13 @@ def update_arrival(ticket_id, arrival_at):
 def cancel(ticket_id):
     with storage.transaction() as con:
         item=load_ticket(con,ticket_id)
-        if item["status"] not in ("WAITING","DEFERRED"):
+        if item["status"] not in ("WAITING","DEFERRED","CALLED"):
             fail(409,"当前无法取消候位")
         stamp=storage.iso(storage.clock(con))
         con.execute("UPDATE tickets SET status='CANCELLED',updated_at=? WHERE id=?", (stamp,ticket_id))
+        if item["status"]=="CALLED" and item["table_id"]:
+            con.execute("UPDATE tables SET status='FREE',ticket_id=NULL WHERE id=? AND ticket_id=?",
+                        (item["table_id"], ticket_id))
         emit(con,"TicketCancelled",ticket_id,f"{item['number']} 已取消",stamp)
         return load_ticket(con,ticket_id)
 
@@ -186,9 +200,9 @@ def call_next(table_id):
         if tbl["status"]!="FREE": fail(409,"此桌位尚未空闲")
         now=storage.clock(con)
         stamp=storage.iso(now)
-        sequence=int(con.execute("SELECT value FROM settings WHERE key='call_sequence'").fetchone()[0])
-        rows=con.execute("""SELECT * FROM tickets WHERE status IN ('WAITING','DEFERRED')
-          AND party_size<=? ORDER BY priority DESC, COALESCE(queue_joined_at,created_at) ASC, id ASC""", (tbl["capacity"],)).fetchall()
+        sequence=call_sequence(con,tbl["store_id"])
+        rows=con.execute("""SELECT * FROM tickets WHERE store_id=? AND status IN ('WAITING','DEFERRED')
+          AND party_size<=? ORDER BY priority DESC, COALESCE(queue_joined_at,created_at) ASC, id ASC""", (tbl["store_id"],tbl["capacity"])).fetchall()
         candidate=None
         deferred=[]
         for row in rows:
@@ -207,7 +221,8 @@ def call_next(table_id):
         if not candidate:
             return {"ticket": None, "deferred":deferred, "message":"暂无已到店且匹配的候位顾客"}
         con.execute("UPDATE tickets SET status='CALLED',called_at=?,table_id=?,priority=0,updated_at=? WHERE id=?", (stamp,table_id,stamp,candidate["id"]))
-        con.execute("UPDATE settings SET value=? WHERE key='call_sequence'", (str(sequence+1),))
+        con.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (sequence_key(tbl["store_id"]),str(sequence+1)))
         con.execute("UPDATE tables SET status='HELD',ticket_id=? WHERE id=?",(candidate["id"],table_id))
         emit(con,"TicketCalled",candidate["id"],f"{candidate['number']} 请到 {tbl['name']} 就座",stamp)
         return {"ticket":load_ticket(con,candidate["id"]), "deferred":deferred,"message":"叫号成功"}
@@ -260,20 +275,38 @@ def advance(minutes):
     return {"offset_minutes":value+minutes}
 
 
-def dashboard(include_details=True):
+def stores():
+    return storage.query("SELECT id,name FROM stores ORDER BY id")
+
+
+def store(con, store_id):
+    row = con.execute("SELECT id,name FROM stores WHERE id=?", (store_id,)).fetchone()
+    if not row: fail(404, "门店不存在")
+    return dict(row)
+
+
+def dashboard(include_details=True, store_id=1):
     """Use one committed snapshot for coherent dashboard reads."""
     with storage.connect() as con:
-        ticket_rows=[dict(x) for x in con.execute("SELECT * FROM tickets ORDER BY created_at ASC,id ASC").fetchall()]
-        table_rows=[dict(x) for x in con.execute("SELECT * FROM tables ORDER BY id").fetchall()]
-        events=[dict(x) for x in con.execute("SELECT * FROM events ORDER BY id DESC LIMIT 14").fetchall()]
+        selected=store(con,store_id)
+        ticket_rows=[dict(x) for x in con.execute("SELECT * FROM tickets WHERE store_id=? ORDER BY created_at ASC,id ASC",(store_id,)).fetchall()]
+        table_rows=[dict(x) for x in con.execute("SELECT * FROM tables WHERE store_id=? ORDER BY id",(store_id,)).fetchall()]
+        events=[dict(x) for x in con.execute("""SELECT e.* FROM events e JOIN tickets t ON t.id=e.ticket_id
+          WHERE t.store_id=? ORDER BY e.id DESC LIMIT 14""",(store_id,)).fetchall()]
         now=storage.clock(con)
         valid=[x for x in ticket_rows if x["status"] in ("WAITING","DEFERRED","CALLED")]
         for x in ticket_rows:
-            x["ahead"] = sum(1 for y in valid if y["id"] < x["id"] and y["status"] in ("WAITING","DEFERRED","CALLED") and y["party_size"]<=x["party_size"]+2) if x["status"] in ("WAITING","DEFERRED") else 0
+            order=(x["queue_joined_at"] or x["created_at"],x["id"])
+            x["ahead"] = sum(1 for y in valid if y["id"] != x["id"]
+                and name_prefix(y["party_size"]) == name_prefix(x["party_size"])
+                and (y["priority"] > x["priority"] or
+                     (y["priority"] == x["priority"] and
+                      (y["queue_joined_at"] or y["created_at"],y["id"]) < order))) if x["status"] in ("WAITING","DEFERRED") else 0
         for t in table_rows:
             active=next((x for x in ticket_rows if x["id"]==t["ticket_id"]),None)
             t["ticket"]={"number":active["number"],"name":active["name"],"id":active["id"]} if active else None
         return {
+            "store":selected,
             "now":storage.iso(now),
             "time_zone":storage.TIMEZONE,
             "demo_mode":DEMO_MODE,
@@ -295,15 +328,16 @@ def dashboard(include_details=True):
 def get_ticket(ticket_id):
     with storage.connect() as con:
         x=load_ticket(con,ticket_id)
+        x["store_name"]=store(con,x["store_id"])["name"]
         x["notifications"]=[dict(r) for r in con.execute("SELECT * FROM notifications WHERE ticket_id=? ORDER BY id DESC LIMIT 10",(ticket_id,))]
-        calls=int(con.execute("SELECT value FROM settings WHERE key='call_sequence'").fetchone()[0])
+        calls=call_sequence(con,x["store_id"])
         x["calls_remaining"]=max(0,x["recovery_after_call"]-calls)
         if x["status"] in ("WAITING", "DEFERRED"):
             prefix=name_prefix(x["party_size"])
             x["ahead"]=con.execute("""SELECT COUNT(*) FROM tickets
-                WHERE id<>? AND number LIKE ? AND status IN ('WAITING','DEFERRED','CALLED')
+                WHERE id<>? AND store_id=? AND number LIKE ? AND status IN ('WAITING','DEFERRED','CALLED')
                 AND (priority>? OR (priority=? AND (COALESCE(queue_joined_at,created_at)<? OR (COALESCE(queue_joined_at,created_at)=? AND id<?))))""",
-                (ticket_id, prefix+'%', x["priority"], x["priority"], x["queue_joined_at"] or x["created_at"], x["queue_joined_at"] or x["created_at"], x["id"])).fetchone()[0]
+                (ticket_id, x["store_id"], prefix+'%', x["priority"], x["priority"], x["queue_joined_at"] or x["created_at"], x["queue_joined_at"] or x["created_at"], x["id"])).fetchone()[0]
         else:
             x["ahead"]=0
         return x
@@ -315,6 +349,6 @@ def reset_demo():
         for table in ("notifications","events","tickets","tables","counters"):
             con.execute("DELETE FROM "+table)
         con.execute("UPDATE settings SET value='0' WHERE key='offset_minutes'")
-        con.execute("UPDATE settings SET value='0' WHERE key='call_sequence'")
+        con.execute("UPDATE settings SET value='0' WHERE key LIKE 'call_sequence%'")
         storage.seed(con)
     return {"ok":True}

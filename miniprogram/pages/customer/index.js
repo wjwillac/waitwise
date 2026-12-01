@@ -17,11 +17,11 @@ function ticketView(raw, dashboard) {
     statusLabel: raw.status === 'WAITING' && raw.checked_in_at
       ? (raw.priority ? '已到店 · 优先' : '已到店') : (LABELS[raw.status] || raw.status),
     arrivalLabel: displayDateTime(raw.arrival_at),
-    checkedInLabel: raw.checked_in_at ? displayTime(raw.checked_in_at) : '尚未到店',
+    checkedInLabel: raw.checked_in_at ? '已到店 · ' + displayTime(raw.checked_in_at) : '尚未到店',
     cutoffLabel: graceCutoff(raw.arrival_at, dashboard.grace_minutes || 30),
     aheadLabel: waiting ? '前方约 ' + raw.ahead + ' 桌' : LABELS[raw.status],
     canArrive: waiting && !raw.checked_in_at,
-    canCancel: waiting,
+    canCancel: waiting || raw.status === 'CALLED',
     canEdit: waiting && !raw.checked_in_at,
     canForget: !ACTIVE.includes(raw.status),
     phonePrompt: waiting && !raw.checked_in_at && raw.phone_requested_at && !raw.phone_response,
@@ -55,11 +55,12 @@ Page({
     name: '', party: 2, phone: '',
     arrivalDate: initial.date, arrivalTime: initial.time,
     editArrival: false, newDate: initial.date, newTime: initial.time,
-    ticket: null, ticketActive: false
+    ticket: null, ticketActive: false, stores: [], storeNames: [], storeIndex: 0, storeId: 1, myTickets: []
   },
 
   onLoad() {
     this.ticketId = Number(wx.getStorageSync('waitwise_ticket_id')) || null;
+    this.storeId = Number(wx.getStorageSync('waitwise_store_id')) || 1;
   },
   onShow() {
     this.refresh();
@@ -81,18 +82,18 @@ Page({
       return Promise.resolve();
     }
     if (this.refreshing) return this.refreshing;
-    const ticketId = this.ticketId;
+    const old = wx.getStorageSync('waitwise_ticket_ids');
+    const ids = [...new Set([...(Array.isArray(old) ? old : []), this.ticketId].map(Number).filter(id => id > 0))];
     this.refreshing = Promise.all([
-      request('/dashboard'),
-      ticketId ? request('/tickets/' + ticketId).catch(error => {
-        if (error.message.indexOf('未找到') >= 0) {
-          this.ticketId = null;
-          wx.removeStorageSync('waitwise_ticket_id');
-          return null;
-        }
-        throw error;
-      }) : Promise.resolve(null)
-    ]).then(([dashboard, raw]) => {
+      request('/stores'),
+      ...ids.map(id => request('/tickets/' + id).catch(() => null))
+    ]).then(async ([stores, ...records]) => {
+      const store = stores.find(item => item.id === this.storeId) || stores[0];
+      if (!store) throw new Error('暂无可预约门店');
+      this.storeId = store.id;
+      const dashboard = await request('/dashboard?store_id=' + this.storeId);
+      const tickets = records.filter(Boolean);
+      const raw = tickets.find(item => item.id === this.ticketId) || null;
       this.setData({
         setupNeeded: false,
         networkError: '',
@@ -100,6 +101,13 @@ Page({
         stats: dashboard.stats,
         graceMinutes: dashboard.grace_minutes,
         confirmMinutes: dashboard.phone_minutes,
+        stores, storeNames: stores.map(item => item.name),
+        storeIndex: stores.findIndex(item => item.id === this.storeId), storeId: this.storeId,
+        myTickets: tickets.map(item => ({...item,
+          arrivalLabel: displayDateTime(item.arrival_at),
+          statusLabel: item.checked_in_at ? '已到店' : '未到店',
+          aheadLabel: ['WAITING','DEFERRED'].includes(item.status) ? '前方 ' + item.ahead + ' 桌' : LABELS[item.status]
+        })),
         ticket: ticketView(raw, dashboard),
         ticketActive: Boolean(raw && ACTIVE.includes(raw.status))
       });
@@ -108,6 +116,20 @@ Page({
     return this.refreshing;
   },
 
+  onStoreChange(event) {
+    const index = Number(event.detail.value);
+    this.storeId = this.data.stores[index].id;
+    wx.setStorageSync('waitwise_store_id', this.storeId);
+    this.setData({storeIndex: index, storeId: this.storeId});
+    if (this.refreshing) this.refreshing.then(() => this.refresh());
+    else this.refresh();
+  },
+  onSelectTicket(event) {
+    this.ticketId = Number(event.currentTarget.dataset.id);
+    wx.setStorageSync('waitwise_ticket_id', this.ticketId);
+    if (this.refreshing) this.refreshing.then(() => this.refresh());
+    else this.refresh();
+  },
   onNameInput(event) { this.setData({name: event.detail.value}); },
   onPhoneInput(event) { this.setData({phone: event.detail.value}); },
   onPartyTap(event) {
@@ -141,12 +163,15 @@ Page({
       const raw = await request('/tickets', 'POST', {
         name: this.data.name.trim(),
         party_size: this.data.party,
+        store_id: this.storeId,
         phone: this.data.phone,
         arrival_at: fromPicker(this.data.arrivalDate, this.data.arrivalTime),
         request_id: requestId()
       });
       this.ticketId = raw.id;
       wx.setStorageSync('waitwise_ticket_id', raw.id);
+      const old = wx.getStorageSync('waitwise_ticket_ids');
+      wx.setStorageSync('waitwise_ticket_ids', [raw.id, ...(Array.isArray(old) ? old.filter(id => id !== raw.id) : [])]);
     }, '取号成功');
   },
   onArrive() {
